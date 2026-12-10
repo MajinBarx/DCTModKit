@@ -1,0 +1,303 @@
+-- Mod discovery, load order, loading and the game lifecycle wiring.
+local util = require("dctmk.util")
+local json = require("dctmk.json")
+local ue = require("dctmk.ue")
+local events = require("dctmk.events")
+local tweaks = require("dctmk.tweaks")
+local api = require("dctmk.api")
+
+local kit = {
+  mods = {},          -- in load order
+  mods_by_id = {},
+  exports = {},
+  spawn_events = {},
+  mods_dir = nil,
+  reapply_pending = false,
+}
+
+-- Manifest --------------------------------------------------------------------
+
+local function read_manifest(dir, folder)
+  local path = util.join(dir, "mod.json")
+  local src = util.read_file(path)
+  if not src then error("mod.json missing", 0) end
+  local m = json.decode(src)
+  if type(m) ~= "table" then error("mod.json must be an object", 0) end
+  m.id = m.id or folder
+  if type(m.id) ~= "string" or not m.id:match("^[%w_%-]+$") then
+    error("'id' may only contain letters, digits, _ and -", 0)
+  end
+  m.name = m.name or m.id
+  m.version = m.version or "0.0.0"
+  m.multiplayer = m.multiplayer or "host_only"
+  if m.multiplayer ~= "host_only" and m.multiplayer ~= "any" then
+    error("'multiplayer' must be \"host_only\" or \"any\"", 0)
+  end
+  m.requires = m.requires or {}
+  m.load_after = m.load_after or {}
+  m.dir = dir
+  m.state = "found"
+  return m
+end
+
+-- load_order.txt: one mod id per line; "-Id" disables, "#" comments.
+local function read_load_order(mods_dir)
+  local order, disabled = {}, {}
+  local src = util.read_file(util.join(mods_dir, "load_order.txt"))
+  if not src then return order, disabled end
+  for line in src:gmatch("[^\r\n]+") do
+    line = util.trim(line)
+    if line ~= "" and line:sub(1, 1) ~= "#" then
+      if line:sub(1, 1) == "-" then
+        disabled[util.trim(line:sub(2))] = true
+      else
+        order[#order + 1] = line
+      end
+    end
+  end
+  return order, disabled
+end
+
+-- Sorts mods: load_order.txt first, then alphabetically; requires/load_after
+-- always win. Mods in a dependency cycle are marked failed.
+function kit.sort(mods, order)
+  local rank = {}
+  for i, id in ipairs(order) do rank[id] = i end
+  local by_id = {}
+  for _, m in ipairs(mods) do by_id[m.id] = m end
+  local base = { table.unpack(mods) }
+  table.sort(base, function(a, b)
+    local ra, rb = rank[a.id] or math.huge, rank[b.id] or math.huge
+    if ra ~= rb then return ra < rb end
+    return a.id:lower() < b.id:lower()
+  end)
+
+  local out, mark = {}, {}
+  local function visit(m, stack)
+    if mark[m.id] == "done" then return true end
+    if mark[m.id] == "visiting" then
+      m.state = "failed"; m.error = "dependency cycle: " .. table.concat(stack, " -> ") .. " -> " .. m.id
+      return false
+    end
+    mark[m.id] = "visiting"
+    stack[#stack + 1] = m.id
+    local deps = {}
+    for dep in pairs(m.requires) do deps[#deps + 1] = dep end
+    for _, dep in ipairs(m.load_after) do deps[#deps + 1] = dep end
+    table.sort(deps)
+    for _, dep in ipairs(deps) do
+      local d = by_id[dep]
+      if d and not visit(d, stack) then
+        if m.state ~= "failed" then m.state = "failed"; m.error = d.error end
+      end
+    end
+    stack[#stack] = nil
+    mark[m.id] = "done"
+    out[#out + 1] = m
+    return m.state ~= "failed"
+  end
+  for _, m in ipairs(base) do visit(m, {}) end
+  return out
+end
+
+local function check_requirements(m)
+  if m.min_modkit and util.compare_versions(api.VERSION, m.min_modkit) < 0 then
+    return "needs DCT ModKit " .. m.min_modkit .. " (installed " .. api.VERSION .. ")"
+  end
+  for dep, ver in pairs(m.requires) do
+    local d = kit.mods_by_id[dep]
+    if not d then return "requires missing mod '" .. dep .. "'" end
+    if d.state ~= "loaded" then return "requires '" .. dep .. "', which did not load" end
+    if type(ver) == "string" and ver ~= "" and util.compare_versions(d.version, ver) < 0 then
+      return "requires '" .. dep .. "' " .. ver .. "+ (found " .. d.version .. ")"
+    end
+  end
+  return nil
+end
+
+-- Loading ---------------------------------------------------------------------
+
+local function make_env(m, DCT)
+  local env = setmetatable({ DCT = DCT }, { __index = _G })
+  -- require() looks in the mod's own folder first.
+  local cache = {}
+  env.require = function(name)
+    if cache[name] ~= nil then return cache[name] end
+    local file = util.join(m.dir, (name:gsub("%.", "/")) .. ".lua")
+    if util.exists(file) then
+      local chunk, e = loadfile(file, "t", env)
+      if not chunk then error(e, 2) end
+      local r = chunk()
+      if r == nil then r = true end
+      cache[name] = r
+      return r
+    end
+    return require(name)
+  end
+  return env
+end
+
+local function load_mod(m)
+  local reason = check_requirements(m)
+  if reason then m.state = "failed"; m.error = reason; return end
+
+  -- Data: tweaks/*.json
+  local tweak_dir = util.join(m.dir, "tweaks")
+  local count = 0
+  for _, f in ipairs(util.list_dir(tweak_dir, "file")) do
+    if f:lower():match("%.json$") then
+      local ok, n = pcall(tweaks.load_file, m.id, util.join(tweak_dir, f), json)
+      if ok then count = count + n else util.err("[%s] %s: %s", m.id, f, tostring(n)) end
+    end
+  end
+  m.tweak_count = count
+
+  -- Code: main.lua
+  local main = util.join(m.dir, m.main or "main.lua")
+  if util.exists(main) then
+    local DCT = api.create(m, kit)
+    local env = make_env(m, DCT)
+    local chunk, e = loadfile(main, "t", env)
+    if not chunk then m.state = "failed"; m.error = e; return end
+    local ok, err = pcall(chunk)
+    if not ok then
+      events.off_owner(m.id)
+      m.state = "failed"; m.error = tostring(err)
+      return
+    end
+  end
+  m.state = "loaded"
+end
+
+function kit.discover(mods_dir)
+  local order, disabled = read_load_order(mods_dir)
+  local found = {}
+  for _, folder in ipairs(util.list_dir(mods_dir, "dir")) do
+    if folder:sub(1, 1) ~= "_" and folder:sub(1, 1) ~= "." then
+      local dir = util.join(mods_dir, folder)
+      if util.exists(util.join(dir, "mod.json")) then
+        local ok, m = pcall(read_manifest, dir, folder)
+        if not ok then
+          util.err("mod folder '%s': %s", folder, tostring(m))
+        elseif kit.mods_by_id[m.id] then
+          util.err("duplicate mod id '%s' in '%s' (ignored)", m.id, folder)
+        elseif disabled[m.id] or m.enabled == false then
+          m.state = "disabled"
+          kit.mods_by_id[m.id] = m
+        else
+          found[#found + 1] = m
+          kit.mods_by_id[m.id] = m
+        end
+      end
+    end
+  end
+  return kit.sort(found, order)
+end
+
+function kit.load_all(mods_dir)
+  kit.mods_dir = mods_dir
+  util.mkdir(mods_dir)
+  kit.mods = kit.discover(mods_dir)
+  for _, m in ipairs(kit.mods) do
+    if m.state ~= "failed" then load_mod(m) end
+    if m.state == "loaded" then
+      util.log("loaded %s %s (%d tweaks)", m.id, m.version, m.tweak_count or 0)
+    else
+      util.err("mod '%s' not loaded: %s", m.id, tostring(m.error))
+    end
+  end
+  for id, m in pairs(kit.mods_by_id) do
+    if m.state == "disabled" then util.log("disabled: %s", id) end
+  end
+  events.emit("mods_loaded")
+end
+
+-- Multiplayer: tweaks of host_only mods apply only with authority (solo/host).
+tweaks.filter = function(entry)
+  local m = kit.mods_by_id[entry.mod]
+  if m and m.multiplayer == "any" then return true end
+  return ue.has_authority()
+end
+
+function kit.reapply(reason)
+  kit.reapply_pending = false
+  local s = tweaks.reapply()
+  util.log("tweaks (%s): %d applied, %d failed, %d waiting for content, %d skipped (no authority)",
+    reason, s.applied, s.failed, s.pending, s.skipped)
+  events.emit("tweaks_applied", s.applied)
+end
+
+-- Coalesces many DCT.tweak() calls into one reapply.
+function kit.request_reapply()
+  if kit.reapply_pending then return end
+  kit.reapply_pending = true
+  ue.delay(200, function() ue.in_game_thread(function() kit.reapply("lua") end) end)
+end
+
+-- Hot reload of data (tweaks/*.json + config). Lua code needs a game restart
+-- or UE4SS' own "restart all mods" key.
+function kit.reload_data()
+  tweaks.clear()
+  for _, m in ipairs(kit.mods) do
+    if m.state == "loaded" then
+      local dir = util.join(m.dir, "tweaks")
+      for _, f in ipairs(util.list_dir(dir, "file")) do
+        if f:lower():match("%.json$") then
+          local ok, e = pcall(tweaks.load_file, m.id, util.join(dir, f), json)
+          if not ok then util.err("[%s] %s: %s", m.id, f, tostring(e)) end
+        end
+      end
+    end
+  end
+  kit.reapply("hot reload")
+  events.emit("data_reloaded")
+end
+
+function kit.status_text()
+  local lines = { "DCT ModKit " .. api.VERSION .. " - mods:" }
+  local ids = {}
+  for id in pairs(kit.mods_by_id) do ids[#ids + 1] = id end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local m = kit.mods_by_id[id]
+    lines[#lines + 1] = string.format("  %-24s %-8s %s%s", id, m.version, m.state, m.error and (" - " .. m.error) or "")
+  end
+  return table.concat(lines, "\n")
+end
+
+-- Game lifecycle ----------------------------------------------------------------
+
+-- The engine's LoadMap hook does not fire for every level change in this game,
+-- so "map_loaded" is also emitted from game_ready when the world is new.
+local last_world_name = nil
+
+local function emit_map_loaded(world)
+  local name = world and ue.full_name(world) or "?"
+  if name == last_world_name then return false end
+  last_world_name = name
+  events.emit("map_loaded", world)
+  return true
+end
+
+function kit.wire_game()
+  ue.on_map_loaded(function(world)
+    ue.in_game_thread(function()
+      kit.reapply("map loaded")
+      emit_map_loaded(world)
+    end)
+  end)
+
+  ue.notify_on_new("DCTGameState", function(gs)
+    -- Give the game a moment to finish loading the save.
+    ue.delay(1000, function()
+      ue.in_game_thread(function()
+        if not ue.is_valid(gs) then return end
+        kit.reapply("game ready")
+        emit_map_loaded(ue.world())
+        events.emit("game_ready", gs)
+      end)
+    end)
+  end)
+end
+
+return kit

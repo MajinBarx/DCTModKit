@@ -1,0 +1,6 @@
+# DCT ModKit load order
+# One mod id per line. Mods listed here load first, in this order;
+# the rest follow alphabetically. "-ModId" disables a mod.
+ExampleHello
+-ExampleTweaks
+-ModKitSelfTest

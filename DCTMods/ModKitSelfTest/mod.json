@@ -1,0 +1,8 @@
+{
+  "id": "ModKitSelfTest",
+  "name": "ModKit self test (DCT.hook + all: targets)",
+  "version": "1.0.0",
+  "description": "Developer test. Hooks game functions and checks all:-tweaks on server racks. Ctrl+F5 prints the report. Disable after testing.",
+  "min_modkit": "0.1.0",
+  "multiplayer": "host_only"
+}

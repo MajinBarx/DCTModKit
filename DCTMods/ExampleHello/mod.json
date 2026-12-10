@@ -1,0 +1,9 @@
+{
+  "id": "ExampleHello",
+  "name": "Example: Hello Datacenter",
+  "version": "1.0.0",
+  "author": "DCT ModKit",
+  "description": "Shows the Lua API: events, spawn hooks, timers, key binds and config.",
+  "min_modkit": "0.1.0",
+  "multiplayer": "any"
+}

@@ -1,0 +1,217 @@
+-- Declarative value tweaks ("data mods") read from JSON.
+--
+-- A tweak entry:
+--   {
+--     "target": "settings:DCTMarketSettings",   -- class default object (game settings)
+--            | "asset:/Game/DCT/Data/DA_Build_ServerRack.DA_Build_ServerRack"
+--            | "all:DCTServerRack",              -- every live instance + future spawns
+--     "set":   { "Path.To.Prop": value },
+--     "mul":   { "Prop": 0.5 },
+--     "add":   { "Prop": 100 },
+--     "clamp": { "Prop": [min, max] }
+--   }
+-- Operations run in the order set, mul, add, clamp. The original value of each
+-- property is remembered the first time it is touched, so everything can be
+-- reverted (hot reload) and stacking mods compound predictably.
+local util = require("dctmk.util")
+local ue = require("dctmk.ue")
+
+local tweaks = {
+  entries = {},      -- { mod = id, target = str, kind, name, ops }
+  originals = {},    -- key "objname|path" -> { obj, path, value }
+  order = {},        -- keys in the order they were first touched
+  spawn_hooked = {}, -- class -> true
+  stats = { applied = 0, failed = 0, pending = 0 },
+}
+
+local OPS = { "set", "mul", "add", "clamp" }
+
+local function parse_target(target)
+  local kind, name = tostring(target):match("^(%a+):(.+)$")
+  if kind == "settings" or kind == "asset" or kind == "all" then return kind, name end
+  error("bad target '" .. tostring(target) .. "' (use settings:, asset: or all:)", 0)
+end
+
+function tweaks.validate(entry)
+  if type(entry) ~= "table" then error("tweak must be an object", 0) end
+  parse_target(entry.target)
+  local any = false
+  for _, op in ipairs(OPS) do
+    local v = entry[op]
+    if v ~= nil then
+      if type(v) ~= "table" then error("'" .. op .. "' must be an object", 0) end
+      for path, val in pairs(v) do
+        ue.parse_path(path)
+        if (op == "mul" or op == "add") and type(val) ~= "number" then
+          error(op .. " value for '" .. path .. "' must be a number", 0)
+        end
+        if op == "clamp" and (type(val) ~= "table" or type(val[1]) ~= "number" or type(val[2]) ~= "number") then
+          error("clamp value for '" .. path .. "' must be [min, max]", 0)
+        end
+      end
+      any = true
+    end
+  end
+  if not any then error("tweak has no set/mul/add/clamp", 0) end
+end
+
+function tweaks.add_entry(mod_id, entry)
+  tweaks.validate(entry)
+  local kind, name = parse_target(entry.target)
+  tweaks.entries[#tweaks.entries + 1] = { mod = mod_id, target = entry.target, kind = kind, name = name, ops = entry }
+end
+
+local function remember(obj, path)
+  local key = ue.full_name(obj) .. "|" .. path
+  if tweaks.originals[key] == nil then
+    tweaks.originals[key] = { obj = obj, path = path, value = ue.get_path(obj, path) }
+    tweaks.order[#tweaks.order + 1] = key
+  end
+end
+
+local function sorted_paths(t)
+  local keys = {}
+  for k in pairs(t) do keys[#keys + 1] = k end
+  table.sort(keys)
+  return keys
+end
+
+-- Applies one entry's operations to one object. Returns number of failures.
+local function apply_ops(entry, obj)
+  local failed = 0
+  for _, op in ipairs(OPS) do
+    local values = entry.ops[op]
+    if values then
+      for _, path in ipairs(sorted_paths(values)) do
+        local val = values[path]
+        local ok, e = pcall(function()
+          remember(obj, path)
+          if op == "set" then
+            ue.set_path(obj, path, val)
+          else
+            local cur = ue.get_path(obj, path)
+            if type(cur) ~= "number" then error("'" .. path .. "' is not a number", 0) end
+            local new
+            if op == "mul" then new = cur * val
+            elseif op == "add" then new = cur + val
+            else new = math.min(math.max(cur, val[1]), val[2]) end
+            if math.type(cur) == "integer" then new = math.floor(new + 0.5) end
+            ue.set_path(obj, path, new)
+          end
+        end)
+        if not ok then
+          failed = failed + 1
+          util.err("[%s] %s %s.%s: %s", entry.mod, op, entry.target, path, tostring(e))
+        end
+      end
+    end
+  end
+  return failed
+end
+
+local function resolve_targets(entry)
+  if entry.kind == "settings" then
+    local o = ue.cdo(entry.name)
+    return o and { o } or nil
+  elseif entry.kind == "asset" then
+    if entry.name:find("*", 1, true) then
+      -- Wildcard: "asset:/Game/DCT/Data/DA_Build_ServerRack*" matches every
+      -- loaded data asset whose path fits.
+      local pat = "^" .. entry.name:gsub("[%^%$%(%)%%%.%[%]%+%-%?]", "%%%0"):gsub("%*", ".*") .. "$"
+      local out = {}
+      for _, o in ipairs(ue.find_all("/Script/Engine.DataAsset")) do
+        local path = ue.full_name(o):match("^%S+%s+(.+)$")
+        if path and path:match(pat) and not path:find("Default__", 1, true) then out[#out + 1] = o end
+      end
+      return #out > 0 and out or nil
+    end
+    local o = ue.find_object(entry.name)
+    return o and { o } or nil
+  else
+    return ue.find_all(entry.name)
+  end
+end
+
+local function hook_spawns(class_name)
+  local short = ue.normalize_class(class_name)
+  if tweaks.spawn_hooked[short] then return end
+  tweaks.spawn_hooked[short] = true
+  ue.notify_on_new(class_name, function(obj)
+    -- Defaults are filled in after construction; wait a moment.
+    ue.delay(100, function()
+      ue.in_game_thread(function()
+        if not ue.is_valid(obj) then return end
+        for _, entry in ipairs(tweaks.entries) do
+          if entry.kind == "all" and ue.normalize_class(entry.name) == short then
+            apply_ops(entry, obj)
+          end
+        end
+      end)
+    end)
+  end)
+end
+
+-- Applies every registered entry. Entries whose target is not loaded yet stay
+-- pending and are retried on the next call (map load / game ready).
+function tweaks.apply_all()
+  local stats = { applied = 0, failed = 0, pending = 0, skipped = 0 }
+  for _, entry in ipairs(tweaks.entries) do
+    if tweaks.filter and not tweaks.filter(entry) then
+      stats.skipped = stats.skipped + 1
+    else
+      if entry.kind == "all" then hook_spawns(entry.name) end
+      local objs = resolve_targets(entry)
+      if objs == nil then
+        stats.pending = stats.pending + 1
+        entry.done = false
+      else
+        local fails = 0
+        for _, obj in ipairs(objs) do fails = fails + apply_ops(entry, obj) end
+        if fails > 0 then stats.failed = stats.failed + 1 else stats.applied = stats.applied + 1 end
+        entry.done = true
+      end
+    end
+  end
+  tweaks.stats = stats
+  return stats
+end
+
+-- Re-applying on map load must start from original values, or mul/add would
+-- stack each time. So: revert, then apply.
+function tweaks.reapply()
+  tweaks.revert()
+  return tweaks.apply_all()
+end
+
+function tweaks.revert()
+  for i = #tweaks.order, 1, -1 do
+    local key = tweaks.order[i]
+    local o = tweaks.originals[key]
+    if o and ue.is_valid(o.obj) then
+      pcall(ue.set_path, o.obj, o.path, o.value)
+    end
+  end
+  tweaks.originals = {}
+  tweaks.order = {}
+end
+
+function tweaks.clear()
+  tweaks.revert()
+  tweaks.entries = {}
+end
+
+function tweaks.load_file(mod_id, path, json)
+  local src = util.read_file(path)
+  if not src then error("cannot read " .. path, 0) end
+  local data = json.decode(src)
+  local list = data.tweaks or data
+  if type(list) ~= "table" then error("expected a 'tweaks' array", 0) end
+  local n = 0
+  for i, entry in ipairs(list) do
+    local ok, e = pcall(tweaks.add_entry, mod_id, entry)
+    if ok then n = n + 1 else util.err("[%s] %s, tweak #%d: %s", mod_id, path, i, tostring(e)) end
+  end
+  return n
+end
+
+return tweaks

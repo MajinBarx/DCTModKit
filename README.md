@@ -1,0 +1,186 @@
+# DCT ModKit – a modding interface for DataCenter Tycoon
+
+A mod interface for **DataCenter Tycoon** (Unreal Engine 5.8). It runs as a layer on top of
+[UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and works at runtime through Unreal's reflection system.
+The game's encrypted content packages are **not** touched.
+
+> Unofficial community project. Not affiliated with or endorsed by the developer of DataCenter Tycoon.
+
+**What you can do with it**
+
+- **Data mods without code:** change prices, delivery times, interest rates, staff behaviour, failure rates and
+  1,000+ other values with a JSON file.
+- **Lua mods:** react to game events, hook game functions, add key binds and timers, read per-mod config files.
+- **Mod management:** load order, dependencies with version checks, per-mod multiplayer policy, hot reload of
+  data mods, and a dump of every tweakable value in the game.
+
+## Installation
+
+1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
+   <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
+2. Download `DCTModKit-v0.1.0.zip` from the [Releases](../../releases) page and extract it.
+3. In PowerShell, inside the extracted folder:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
+   ```
+   Use your own game folder (Steam → right-click the game → Manage → Browse local files).
+   If UE4SS is already installed, leave out `-UE4SSZip`.
+4. Start the game. `ue4ss\UE4SS.log` (next to the game's `.exe`) shows `[DCTModKit] ready`.
+
+**Uninstall:** `.\install.ps1 -GamePath "..." -Uninstall` removes the ModKit; your mods in `DCTMods` are kept.
+To remove UE4SS too, delete `dwmapi.dll` and the `ue4ss` folder in `AITycoon\Binaries\Win64`.
+
+## In-game keys
+
+| Key | Action |
+|---|---|
+| Ctrl+F7 | Reload `tweaks/*.json` of all mods (no restart needed) |
+| Ctrl+F8 | Write every tweakable game value to `DCTMods/_dump/` |
+| Ctrl+F9 | Print the status of all mods to the UE4SS log |
+
+## Creating a mod
+
+```
+DataCenter Tycoon/
+  DCTMods/
+    load_order.txt          # optional: load order, "-Id" disables a mod
+    MyMod/
+      mod.json              # required
+      main.lua              # optional: code
+      config.json           # optional: settings for players
+      tweaks/*.json         # optional: value changes without code
+```
+
+### mod.json
+
+```json
+{
+  "id": "MyMod",
+  "name": "My Mod",
+  "version": "1.0.0",
+  "author": "You",
+  "description": "What it does",
+  "min_modkit": "0.1.0",
+  "requires": { "OtherMod": "1.2.0" },
+  "load_after": ["YetAnotherMod"],
+  "multiplayer": "host_only"
+}
+```
+
+`multiplayer`: with `host_only` (default) tweaks only apply in single player and for the host of a co-op
+session. With `any` they also apply on clients, e.g. for purely visual or local mods.
+
+### Data mods: tweaks/*.json
+
+Start by pressing **Ctrl+F8** in game. `DCTMods/_dump/settings.json` and `assets.json` then list every target,
+property name and current value.
+
+```json
+{
+  "tweaks": [
+    { "target": "asset:/Game/DCT/Data/DA_Build_ServerRack*", "mul": { "Cost": 0.8 } },
+    { "target": "asset:/Game/DCT/Data/DA_Build_Ups.DA_Build_Ups", "set": { "Cost": 3000 } },
+    { "target": "settings:DCTSupplySettings", "mul": { "FreightDeliverySeconds": 0.5 } },
+    { "target": "settings:DCTMainframeSettings", "set": { "bBladeFailures": false } }
+  ]
+}
+```
+
+- **Targets:** `settings:<Class>` (game settings), `asset:<path>` (data assets such as buildables; `*` is a
+  wildcard, e.g. `asset:/Game/DCT/Data/DA_Build_ServerRack*` for every rack tier), `all:<Class>` (every placed
+  object of a class, including ones built later)
+- **Operations**, applied in this order: `set`, `mul`, `add`, `clamp` (`[min, max]`)
+- **Paths:** `A.B.C` for nested structs, `List[2].Value` for arrays (1-based)
+- Original values are remembered. Ctrl+F7 and every map load first restore them and then apply the tweaks again,
+  so `mul`/`add` never stack up.
+- `//` comments and trailing commas are allowed.
+
+### Code mods: main.lua
+
+Every mod gets its own `DCT` object. Errors in one mod are logged and never stop the others.
+
+```lua
+local cfg = DCT.config({ factor = 2 })        -- reads config.json, with defaults
+
+DCT.on("game_ready", function(game_state) DCT.log("save loaded") end)
+DCT.on_spawn("DCTServerRack", function(rack) DCT.log("rack built") end)
+DCT.key("F6", { "CONTROL" }, function() DCT.log("%d racks", #DCT.find_all("DCTServerRack")) end)
+DCT.every(5000, function() --[[ every 5 s ]] end)
+DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute = 1 / cfg.factor } })
+```
+
+| Function | Purpose |
+|---|---|
+| `DCT.log(fmt, ...)`, `DCT.warn` | Write to the UE4SS log, prefixed with the mod id |
+| `DCT.on(event, fn)`, `DCT.emit(event, ...)` | Events (see below), including your own |
+| `DCT.on_spawn(class, fn)` | Called for every new object of the class |
+| `DCT.hook(function_path, pre, post)` | Hook a reflected game function |
+| `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread; return `true` from `fn` to stop |
+| `DCT.key(key, {modifiers}, fn)` | Key binds |
+| `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the game |
+| `DCT.settings(class)`, `DCT.object(path)` | Settings default object / an asset |
+| `DCT.get(obj, path)`, `DCT.set(obj, path, value)` | Read / write properties |
+| `DCT.value(v)` | FString/FName/FText → Lua string |
+| `DCT.game_state()`, `DCT.player()`, `DCT.world()` | Central game objects |
+| `DCT.has_authority()` | `true` in single player and for the host |
+| `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
+| `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
+| `DCT.export(t)`, `DCT.import(id)`, `DCT.is_loaded(id)` | Cooperation between mods |
+| `DCT.json.decode/encode`, `DCT.json.array(t)` | JSON; `array` marks a table as a list so it is written as `[]` even when empty |
+| `require("module")` | Looks for `module.lua` in the mod's own folder first |
+
+**Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`,
+`data_reloaded`, `spawn:<Class>(obj)`.
+
+Parameters in `DCT.hook` callbacks arrive wrapped; get the value with `:get()`, e.g.
+`function(self, amount) local rack = self:get() end`.
+
+**What can be hooked (tested in game):** `DCT.hook` only sees calls that go through reflection: UI/Blueprint
+calls, delegates, `OnRep_*` functions and network RPCs. Plain C++ calls inside the game are invisible to it. Of
+30 hooked `DCTServerRack` functions, only `HandleBuildRegistryChanged` fired during testing. Good entry points are
+the ~60 `Server*` RPCs on `DCTPlayerController`, since every player action goes through them, e.g.
+`ServerOrderSupplies`, `ServerHireStaff`, `ServerTakeLoan`, `ServerRepayLoan`, `ServerRenameRack`,
+`ServerSetRackMode`, `ServerSellEverything`. Callable from Lua are e.g. `DCT.game_state():GetCompanyMoney()`,
+`:CanAfford(n)` and `:GetRevenuePerSecond()`.
+
+**`all:` and `on_spawn` include subclasses:** `all:DCTServerRack` also hits storage racks
+(`BP_DCT_StorageRackS1`). `on_spawn` also fires for objects created while a save is loading, not only for newly
+built ones.
+
+To find more function names, enable the header dump in `UE4SS-settings.ini` and press Ctrl+H / Ctrl+J in game.
+
+### What can be changed (excerpt from the dump)
+
+- **Buildables** (`asset:/Game/DCT/Data/DA_Build_*`, 132 of them): `Cost`, `RefundFraction`, `DisplayName`,
+  `Description`, `bMovable`, `bRemovable`, `Placement.*`
+- **Hardware parts** (`asset:/Game/DCT/Hardware/Parts/DA_Part_*`, 29 of them): `Cost`, `DisplayName`, `Description`
+- **32 settings classes** with 1,000+ values, e.g. `DCTSupplySettings` (delivery times, fees), `DCTLoanSettings`
+  (interest), `DCTStaffSettings` (staff, mood), `DCTBreakdownSettings` (failures), `DCTMarketSettings` (market
+  events), `DCTPlatformSettings` (demand, prices), `DCTMiningSettings`, `DCTBotSettings`, `DCTMainframeSettings`
+
+Values the game reads only once when a save is loaded take effect on the next load.
+
+## Included example mods
+
+- **ExampleHello** (enabled): shows events, spawn hooks, a key bind (Ctrl+F6) and config.
+- **ExampleTweaks** (disabled): cheaper server racks and GPUs, half late-payment interest, faster freight.
+  Enable it by removing `-ExampleTweaks` from `load_order.txt`.
+- **ModKitSelfTest** (disabled): developer test for `DCT.hook` and `all:` targets; Ctrl+F5 prints a report.
+
+## Limitations
+
+- No new 3D models, textures or buildables as new assets. The game's paks are encrypted and signed, and this
+  project deliberately does not work around that protection.
+- Lua code is loaded at game start. Hot reload covers `tweaks/*.json` only; for code, restart the game or use
+  UE4SS' own "restart all mods" feature.
+- Game updates may rename properties. Missing paths are logged and skipped; they do not crash the game.
+- Online co-op: only use value-changing mods when everyone in the session agrees.
+
+## Requirements
+
+- DataCenter Tycoon (Windows, Steam)
+- UE4SS v4.0.0+ (MIT license, not included in this repository)
+
+## License
+
+MIT, see [LICENSE](LICENSE).

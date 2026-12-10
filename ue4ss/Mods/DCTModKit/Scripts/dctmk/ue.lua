@@ -1,0 +1,241 @@
+-- Thin wrapper over the UE4SS Lua API. Everything that touches the engine goes
+-- through here, so the rest of the ModKit can be tested with a mock.
+local util = require("dctmk.util")
+
+local ue = {}
+
+ue.GAME_MODULE = "/Script/AITycoon"
+
+local function call(name, ...)
+  local f = _G[name]
+  if type(f) ~= "function" then return nil end
+  return f(...)
+end
+
+function ue.is_valid(obj)
+  if obj == nil then return false end
+  local ok, res = pcall(function() return obj:IsValid() end)
+  return ok and res == true
+end
+
+-- "UDCTMarketSettings" / "DCTMarketSettings" / "/Script/AITycoon.DCTMarketSettings"
+-- -> short name "DCTMarketSettings" and full path.
+function ue.normalize_class(name)
+  if name:sub(1, 1) == "/" then
+    return name:match("%.([^.]+)$") or name, name
+  end
+  local short = name
+  if short:match("^[UAF]DCT") or short:match("^[UA]Baqu") then short = short:sub(2) end
+  return short, ue.GAME_MODULE .. "." .. short
+end
+
+function ue.find_object(path)
+  local obj = call("StaticFindObject", path)
+  if ue.is_valid(obj) then return obj end
+  return nil
+end
+
+function ue.find_class(name)
+  local _, path = ue.normalize_class(name)
+  return ue.find_object(path)
+end
+
+-- Class default object: where UDeveloperSettings-style values live.
+function ue.cdo(name)
+  local short, path = ue.normalize_class(name)
+  local module = path:match("^(.*)%.[^.]+$") or ue.GAME_MODULE
+  local obj = ue.find_object(module .. ".Default__" .. short)
+  if obj then return obj end
+  local cls = ue.find_class(name)
+  if cls then
+    local ok, d = pcall(function() return cls:GetCDO() end)
+    if ok and ue.is_valid(d) then return d end
+  end
+  return nil
+end
+
+function ue.find_all(name)
+  local short = ue.normalize_class(name)
+  local list = call("FindAllOf", short) or {}
+  local out = {}
+  for _, o in ipairs(list) do
+    if ue.is_valid(o) then out[#out + 1] = o end
+  end
+  return out
+end
+
+function ue.find_first(name)
+  local short = ue.normalize_class(name)
+  local o = call("FindFirstOf", short)
+  if ue.is_valid(o) then return o end
+  return nil
+end
+
+function ue.full_name(obj)
+  local ok, n = pcall(function() return obj:GetFullName() end)
+  return ok and n or tostring(obj)
+end
+
+function ue.short_name(obj)
+  local ok, n = pcall(function() return obj:GetFName():ToString() end)
+  return ok and n or tostring(obj)
+end
+
+function ue.utype(v)
+  if type(v) ~= "userdata" then return type(v) end
+  local ok, t = pcall(function() return v:type() end)
+  return ok and t or "userdata"
+end
+
+-- Converts an engine value into something plain Lua / JSON can hold.
+function ue.to_lua(v)
+  local t = ue.utype(v)
+  if t == "FString" or t == "FName" or t == "FText" then
+    local ok, s = pcall(function() return v:ToString() end)
+    return ok and s or nil
+  elseif t == "RemoteUnrealParam" or t == "LocalUnrealParam" then
+    local ok, inner = pcall(function() return v:get() end)
+    if ok then return ue.to_lua(inner) end
+  elseif t ~= "userdata" and type(v) ~= "userdata" then
+    return v
+  end
+  if t == "UObject" or t:match("^U") or t:match("^A") then
+    if ue.is_valid(v) then return ue.full_name(v) end
+    return nil
+  end
+  return v
+end
+
+-- Converts a Lua value so it can be written over `current`.
+function ue.from_lua(current, value)
+  local t = ue.utype(current)
+  if t == "FName" and type(value) == "string" then return call("FName", value) end
+  if t == "FText" and type(value) == "string" then return call("FText", value) end
+  if (t == "UObject" or t:match("^[UA]")) and type(value) == "string" then
+    local o = ue.find_object(value)
+    if not o then error("object not found: " .. value, 0) end
+    return o
+  end
+  return value
+end
+
+-- Property paths --------------------------------------------------------------
+-- "Foo", "Foo.Bar", "Items[2].Price"  (array indices are 1-based, like Lua)
+
+function ue.parse_path(path)
+  local tokens = {}
+  for seg in path:gmatch("[^.]+") do
+    local name, rest = seg:match("^([%w_]+)(.*)$")
+    if not name then error("bad property path: " .. path, 0) end
+    tokens[#tokens + 1] = { key = name }
+    for idx in rest:gmatch("%[(%d+)%]") do
+      tokens[#tokens + 1] = { key = tonumber(idx) }
+    end
+  end
+  if #tokens == 0 then error("empty property path", 0) end
+  return tokens
+end
+
+local function unwrap(v)
+  local t = ue.utype(v)
+  if t == "RemoteUnrealParam" or t == "LocalUnrealParam" then
+    local ok, inner = pcall(function() return v:get() end)
+    if ok then return inner end
+  end
+  return v
+end
+
+local function index(container, key)
+  local v = container[key]
+  if v == nil then error("property '" .. tostring(key) .. "' not found", 0) end
+  return unwrap(v)
+end
+
+function ue.get_path(obj, path)
+  local cur = obj
+  for _, tok in ipairs(ue.parse_path(path)) do
+    cur = index(cur, tok.key)
+  end
+  return cur
+end
+
+function ue.set_path(obj, path, value)
+  local tokens = ue.parse_path(path)
+  local parent = obj
+  for i = 1, #tokens - 1 do parent = index(parent, tokens[i].key) end
+  local last = tokens[#tokens].key
+  local current = index(parent, last)
+  parent[last] = ue.from_lua(current, value)
+end
+
+-- World / network -------------------------------------------------------------
+
+function ue.world()
+  for _, cls in ipairs({ "DCTGameState", "PlayerController" }) do
+    local o = ue.find_first(cls)
+    if o then
+      local ok, w = pcall(function() return o:GetWorld() end)
+      if ok and ue.is_valid(w) then return w end
+    end
+  end
+  return nil
+end
+
+-- True in single player and for the host of a co-op session.
+function ue.has_authority()
+  local world = ue.world()
+  if not world then return true end
+  local ksl = ue.find_object("/Script/Engine.Default__KismetSystemLibrary")
+  if not ksl then return true end
+  local ok, server = pcall(function() return ksl:IsServer(world) end)
+  if not ok then return true end
+  return server == true
+end
+
+-- Hooks -------------------------------------------------------------------------
+
+function ue.notify_on_new(class_name, fn)
+  local _, path = ue.normalize_class(class_name)
+  return call("NotifyOnNewObject", path, fn)
+end
+
+function ue.register_hook(fn_path, pre, post)
+  return call("RegisterHook", fn_path, pre, post)
+end
+
+function ue.on_map_loaded(fn)
+  if type(_G.RegisterLoadMapPostHook) == "function" then
+    RegisterLoadMapPostHook(function(engine, world)
+      -- Hook parameters arrive wrapped (RemoteUnrealParam).
+      fn(unwrap(world))
+    end)
+    return true
+  end
+  util.warn("RegisterLoadMapPostHook not available in this UE4SS build")
+  return false
+end
+
+function ue.loop(ms, fn) return call("LoopAsync", ms, fn) end
+function ue.delay(ms, fn) return call("ExecuteWithDelay", ms, fn) end
+
+function ue.in_game_thread(fn)
+  if type(_G.ExecuteInGameThread) == "function" then return ExecuteInGameThread(fn) end
+  return fn()
+end
+
+-- key = "F8", mods = {"CONTROL", "SHIFT"}
+function ue.bind_key(key, mods, fn)
+  if type(_G.Key) ~= "table" or Key[key] == nil then
+    error("unknown key: " .. tostring(key), 0)
+  end
+  if mods and #mods > 0 then
+    local m = {}
+    for i, name in ipairs(mods) do
+      m[i] = ModifierKey[name] or error("unknown modifier: " .. tostring(name), 0)
+    end
+    return RegisterKeyBind(Key[key], m, fn)
+  end
+  return RegisterKeyBind(Key[key], fn)
+end
+
+return ue

@@ -1,0 +1,6 @@
+# Generated in game by Ctrl+F8 (contains game data)
+DCTMods/_dump/
+# Per-player settings written by mods
+DCTMods/*/config.json
+# Build output
+dist/

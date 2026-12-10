@@ -1,0 +1,7 @@
+{
+  // all:-target test. NetPriority (from AActor) only affects network
+  // replication order, so it is harmless in single player.
+  "tweaks": [
+    { "target": "all:DCTServerRack", "set": { "NetPriority": 2.5 } }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  // Property names come from DCTMods/_dump (Ctrl+F8 in game).
+  // Targets: settings:<Class>, asset:<path> (wildcards * allowed), all:<ActorClass>
+  // Operations run in this order: set, mul, add, clamp.
+  "tweaks": [
+    {
+      // All server rack tiers (ServerRack, ServerRackT2 ... T5): 20 % cheaper
+      "target": "asset:/Game/DCT/Data/DA_Build_ServerRack*",
+      "mul": { "Cost": 0.8 }
+    },
+    {
+      // Every GPU part: 10 % cheaper
+      "target": "asset:/Game/DCT/Hardware/Parts/DA_Part_gpu_*",
+      "mul": { "Cost": 0.9 }
+    },
+    {
+      // Half the interest when a loan payment is late
+      "target": "settings:DCTLoanSettings",
+      "mul": { "LateInterestPerMinute": 0.5 }
+    },
+    {
+      // Freight trucks arrive twice as fast (90 s -> 45 s, express 40 s -> 20 s)
+      "target": "settings:DCTSupplySettings",
+      "mul": { "FreightDeliverySeconds": 0.5, "FreightExpressDeliverySeconds": 0.5 }
+    }
+  ]
+}

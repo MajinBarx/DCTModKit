@@ -1,0 +1,134 @@
+-- The `DCT` table every Lua mod receives. One instance per mod, so logs,
+-- errors and handlers are attributed to the right mod.
+local util = require("dctmk.util")
+local ue = require("dctmk.ue")
+local events = require("dctmk.events")
+local tweaks = require("dctmk.tweaks")
+local json = require("dctmk.json")
+
+local api = { VERSION = "0.1.0" }
+
+function api.create(mod, kit)
+  local id = mod.id
+  local DCT = { version = api.VERSION, mod = { id = id, name = mod.name, version = mod.version, dir = mod.dir } }
+
+  -- Logging -------------------------------------------------------------------
+  function DCT.log(fmt, ...)
+    local msg = select("#", ...) > 0 and string.format(fmt, ...) or tostring(fmt)
+    util.log("[%s] %s", id, msg)
+  end
+  function DCT.warn(fmt, ...) DCT.log("WARN: " .. tostring(fmt), ...) end
+
+  -- Events --------------------------------------------------------------------
+  function DCT.on(name, fn) events.on(id, name, fn) end
+  function DCT.emit(name, ...) return events.emit(name, ...) end
+
+  -- Called for every object of a class that is created from now on.
+  function DCT.on_spawn(class_name, fn)
+    local short = ue.normalize_class(class_name)
+    local ev = "spawn:" .. short
+    if not kit.spawn_events[short] then
+      kit.spawn_events[short] = true
+      ue.notify_on_new(class_name, function(obj) events.emit(ev, obj) end)
+    end
+    events.on(id, ev, fn)
+  end
+
+  -- Hooks a reflected game function, e.g. "/Script/AITycoon.DCTServerRack:SomeFunction".
+  -- Handlers are wrapped in pcall; errors are logged, not thrown into the game.
+  function DCT.hook(fn_path, pre, post)
+    local function wrap(f, phase)
+      if not f then return nil end
+      return function(...)
+        local ok, e = pcall(f, ...)
+        if not ok then util.err("[%s] hook %s (%s): %s", id, fn_path, phase, tostring(e)) end
+      end
+    end
+    return ue.register_hook(fn_path, wrap(pre, "pre") or function() end, wrap(post, "post"))
+  end
+
+  -- Timers --------------------------------------------------------------------
+  -- fn returns true to stop. Runs on the game thread.
+  function DCT.every(ms, fn)
+    return ue.loop(ms, function()
+      local stop = false
+      ue.in_game_thread(function()
+        local ok, r = pcall(fn)
+        if not ok then util.err("[%s] timer: %s", id, tostring(r)); stop = true
+        else stop = r == true end
+      end)
+      return stop
+    end)
+  end
+
+  function DCT.after(ms, fn)
+    return ue.delay(ms, function()
+      ue.in_game_thread(function()
+        local ok, e = pcall(fn)
+        if not ok then util.err("[%s] delayed call: %s", id, tostring(e)) end
+      end)
+    end)
+  end
+
+  -- DCT.key("F8", {"CONTROL"}, fn)
+  function DCT.key(key, mods, fn)
+    if type(mods) == "function" then fn, mods = mods, nil end
+    return ue.bind_key(key, mods, function()
+      ue.in_game_thread(function()
+        local ok, e = pcall(fn)
+        if not ok then util.err("[%s] key %s: %s", id, key, tostring(e)) end
+      end)
+    end)
+  end
+
+  -- Game objects --------------------------------------------------------------
+  DCT.find = ue.find_first          -- DCT.find("DCTGameState")
+  DCT.find_all = ue.find_all        -- DCT.find_all("DCTServerRack")
+  DCT.settings = ue.cdo             -- DCT.settings("DCTMarketSettings")
+  DCT.object = ue.find_object       -- DCT.object("/Game/DCT/Data/DA_Build_Ups.DA_Build_Ups")
+  DCT.get = ue.get_path             -- DCT.get(obj, "Some.Path")
+  DCT.set = ue.set_path             -- DCT.set(obj, "Some.Path", 42)
+  DCT.value = ue.to_lua             -- FString/FName/FText -> Lua string
+  DCT.world = ue.world
+  DCT.has_authority = ue.has_authority
+  function DCT.game_state() return ue.find_first("DCTGameState") end
+  function DCT.player() return ue.find_first("DCTPlayerController") end
+
+  -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.
+  function DCT.tweak(entry)
+    tweaks.add_entry(id, entry)
+    kit.request_reapply()
+  end
+
+  -- Config --------------------------------------------------------------------
+  -- Reads <mod>/config.json merged over `defaults`. Missing file -> defaults.
+  function DCT.config(defaults)
+    local cfg = util.shallow_copy(defaults or {})
+    local path = util.join(mod.dir, "config.json")
+    local src = util.read_file(path)
+    if src then
+      local ok, data = pcall(json.decode, src)
+      if ok and type(data) == "table" then
+        for k, v in pairs(data) do cfg[k] = v end
+      else
+        DCT.warn("config.json ignored: %s", tostring(data))
+      end
+    end
+    return cfg
+  end
+
+  function DCT.save_config(cfg)
+    return util.write_file(util.join(mod.dir, "config.json"), json.encode(cfg, true))
+  end
+
+  -- Other mods ------------------------------------------------------------------
+  -- Mods may publish a table for others: DCT.export({ ... }); DCT.import("OtherMod")
+  function DCT.export(t) kit.exports[id] = t end
+  function DCT.import(other_id) return kit.exports[other_id] end
+  function DCT.is_loaded(other_id) return kit.mods_by_id[other_id] ~= nil and kit.mods_by_id[other_id].state == "loaded" end
+
+  DCT.json = json
+  return DCT
+end
+
+return api

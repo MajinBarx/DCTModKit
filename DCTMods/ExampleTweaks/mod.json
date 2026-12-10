@@ -1,0 +1,8 @@
+{
+  "id": "ExampleTweaks",
+  "name": "Example: easier economy",
+  "version": "1.1.0",
+  "description": "Pure data mod: cheaper server racks and GPUs, half late-payment interest, faster freight. Enable it by removing '-ExampleTweaks' from load_order.txt.",
+  "min_modkit": "0.1.0",
+  "multiplayer": "host_only"
+}
