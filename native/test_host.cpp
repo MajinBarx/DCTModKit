@@ -43,6 +43,21 @@ int main(int argc, char** argv) {
   const std::string find = "B8 44 33 ?? 11 35 88 77 66 55";
   std::string r;
 
+  // Folders. The test folder has a name with an umlaut and one outside the Windows code page.
+  std::string t = dir + "list_test";
+  std::wstring w(t.begin(), t.end());
+  r = call("mkdir\t" + t + "\n"); check("mkdir", has(r, "\tok\t"), r);
+  r = call("mkdir\t" + t + "\n"); check("mkdir again", has(r, "\tok\t"), r);
+  CreateDirectoryW((w + L"\\Beta").c_str(), nullptr); CreateDirectoryW((w + L"\\W\u00FCrfel").c_str(), nullptr);
+  CreateDirectoryW((w + L"\\\u65E5\u672C").c_str(), nullptr);
+  { std::ofstream(t + "\\a.json") << "x"; }
+  r = call("list\tdir\t" + t + "\n");
+  check("list folders", has(r, "Beta") && has(r, GetACP() == 1252 ? "W\xFCrfel" : "rfel") && (GetACP() == CP_UTF8 || has(r, "?")) && !has(r, "a.json"), r);
+  r = call("list\tfile\t" + t + "\n"); check("list files", r == "file\tok\ta.json\n", r);
+  r = call("list\tdir\t" + t + "\\W\xC3\xBCrfel\n"); check("list empty, UTF-8 path", r == "dir\tok\t\n", r);
+  r = call("list\tdir\t" + t + "\\missing\n"); check("list missing folder", r == "dir\tok\t\n", r);
+  r = call("list\tdir\t" + t + "\\a<b\n"); check("list bad path", has(r, "\terror\t"), r);
+
   r = call("selftest\n"); check("selftest", has(r, "\tok\t"), r);
   r = call("probe\tp\t" + find + "\n"); check("probe", has(r, "found once") && fn() == A, r);
   r = call("apply\tx\t1\t" + find + "\t45\t46\n"); check("wrong expect refused", has(r, "differ from") && fn() == A, r);

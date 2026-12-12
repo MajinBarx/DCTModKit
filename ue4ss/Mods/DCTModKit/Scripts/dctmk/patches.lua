@@ -53,6 +53,10 @@ end
 
 function patches.init(native_dir, mods_dir)
   patches.native_dir, patches.mods_dir = native_dir, mods_dir
+  util.native = function(line)
+    local r = call({ line })[1]
+    return r.ok, r.message
+  end
   -- After UE4SS restarts its Lua mods, patches of the old Lua state are still
   -- active in the DLL. result.txt shows that the helper was used before.
   if util.exists(util.join(native_dir, "result.txt")) then

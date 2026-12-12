@@ -19,7 +19,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.2.0.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.2.1.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -178,7 +178,8 @@ For rules that are hard-coded in the game. Needs `"min_modkit": "0.2.0"`. The by
 Only do this for mods you trust: a wrong patch can crash the game or damage a save, so back up your saves first.
 
 `dctmk_native.dll` is not signed and changes code of a running program, so some antivirus tools may flag it.
-It is only loaded when an approved mod has patches, when you press Ctrl+F9, or at game start if it was used before.
+It is loaded at every game start to read the mod folders. It only changes game code for mods you approved.
+If it is missing or blocked, the ModKit reads the folders with `cmd.exe` and code patches stay off.
 The helper DLL is built from [`native/`](native) with `native/build.ps1` (Visual Studio 2022 C++ Build Tools).
 
 ### What can be changed (excerpt from the dump)

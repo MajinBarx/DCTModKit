@@ -1,4 +1,4 @@
-// DCT ModKit native helper: reversible in-memory code patches.
+// DCT ModKit native helper: lists folders, and reversible in-memory code patches.
 //
 // Loaded from Lua with package.loadlib(path, "dctmk_run"). It does not use the
 // Lua API: Lua writes native/request.txt, calls dctmk_run, reads native/result.txt.
@@ -10,6 +10,8 @@
 //   revert  <id>
 //   revert_all
 //   selftest                       (patches a private test page, not the game)
+//   list    <dir|file> <path>      (names separated by "/"; "?name" = unusable for Lua)
+//   mkdir   <path>
 // Byte fields are hex ("84 C0 74"); <find> may contain ?? wildcards.
 // Result, one line per command:  <id> TAB ok|error TAB <message>
 #define WIN32_LEAN_AND_MEAN
@@ -282,6 +284,64 @@ std::string do_selftest(std::string& msg) {
   return "";
 }
 
+// Lua passes the bytes it got from UE4SS: UTF-8, or else the Windows code page.
+std::wstring widen(const std::string& s) {
+  for (UINT cp : {static_cast<UINT>(CP_UTF8), static_cast<UINT>(CP_ACP)}) {
+    DWORD flags = MB_ERR_INVALID_CHARS;
+    int n = MultiByteToWideChar(cp, flags, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) continue;
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(cp, flags, s.data(), static_cast<int>(s.size()), w.data(), n);
+    for (auto& c : w) if (c == L'/') c = L'\\';
+    return w;
+  }
+  return L"";
+}
+
+// Lua's io.open takes names in the Windows code page. Names that do not fit into it are
+// returned as "?name", so that Lua can tell the player instead of ignoring the folder.
+std::string narrow(const wchar_t* w) {
+  BOOL lossy = FALSE;
+  UINT cp = GetACP();
+  bool utf8 = cp == CP_UTF8;
+  int n = WideCharToMultiByte(cp, utf8 ? 0 : WC_NO_BEST_FIT_CHARS, w, -1, nullptr, 0, nullptr, utf8 ? nullptr : &lossy);
+  if (n <= 1) return "?";
+  std::string s(n - 1, '\0');
+  WideCharToMultiByte(cp, utf8 ? 0 : WC_NO_BEST_FIT_CHARS, w, -1, s.data(), n, nullptr, utf8 ? nullptr : &lossy);
+  return lossy ? "?" + s : s;
+}
+
+std::string do_list(const std::vector<std::string>& a, std::string& msg) {
+  bool dirs = a[1] == "dir";
+  if (!dirs && a[1] != "file") return "malformed request";
+  std::wstring path = widen(a[2]);
+  if (path.empty()) return "bad path";
+  WIN32_FIND_DATAW d;
+  HANDLE h = FindFirstFileW((path + L"\\*").c_str(), &d);
+  if (h == INVALID_HANDLE_VALUE) {
+    DWORD e = GetLastError();
+    // A folder that does not exist is simply empty, for example a mod without tweaks.
+    if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) return "";
+    return fmt("Windows error %lu", e);
+  }
+  do {
+    if (!wcscmp(d.cFileName, L".") || !wcscmp(d.cFileName, L"..")) continue;
+    if (((d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != dirs) continue;
+    if (!msg.empty()) msg += '/';
+    msg += narrow(d.cFileName);
+  } while (FindNextFileW(h, &d));
+  DWORD e = GetLastError();
+  FindClose(h);
+  return e == ERROR_NO_MORE_FILES ? "" : fmt("Windows error %lu", e);
+}
+
+std::string do_mkdir(const std::string& path) {
+  std::wstring w = widen(path);
+  if (w.empty()) return "bad path";
+  if (CreateDirectoryW(w.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) return "";
+  return fmt("Windows error %lu", GetLastError());
+}
+
 std::wstring own_dir() {
   wchar_t buf[2048];
   DWORD n = GetModuleFileNameW(g_self, buf, 2048);
@@ -333,6 +393,11 @@ void run() {
         if (r.empty()) ++n; else e += (e.empty() ? "" : "; ") + pid + ": " + r;
       }
       msg = fmt("%zu restored", n);
+    } else if (a[0] == "list" && a.size() == 3) {
+      e = do_list(a, msg);
+    } else if (a[0] == "mkdir" && a.size() == 2) {
+      id = "mkdir";
+      e = do_mkdir(a[1]);
     } else if (a[0] == "selftest") {
       e = do_selftest(msg);
     } else {

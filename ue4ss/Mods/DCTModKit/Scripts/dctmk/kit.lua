@@ -185,7 +185,12 @@ end
 function kit.discover(mods_dir)
   local order, disabled = read_load_order(mods_dir)
   local found = {}
-  for _, folder in ipairs(util.list_dir(mods_dir, "dir")) do
+  local folders, readable = util.list_dir(mods_dir, "dir")
+  if not readable then
+    kit.unreadable = true
+    util.err("NO MODS LOADED: the mods folder could not be read. Restart the game. If it happens again, check your antivirus.")
+  end
+  for _, folder in ipairs(folders) do
     if folder:sub(1, 1) ~= "_" and folder:sub(1, 1) ~= "." then
       local dir = util.join(mods_dir, folder)
       if util.exists(util.join(dir, "mod.json")) then
@@ -222,6 +227,7 @@ function kit.load_all(mods_dir)
   for id, m in pairs(kit.mods_by_id) do
     if m.state == "disabled" then util.log("disabled: %s", id) end
   end
+  if next(kit.mods_by_id) == nil and not kit.unreadable then util.log("no mods found in %s", mods_dir) end
   events.emit("mods_loaded")
 end
 

@@ -70,24 +70,72 @@ function util.exists(path)
   return false
 end
 
+-- Set by patches.init: sends one command to dctmk_native.dll, returns ok, message.
+util.native = nil
+local native_warned = false
+
+local function try_native(line)
+  if not util.native then return nil end
+  local called, ok, msg = pcall(util.native, line)
+  if called and ok then return msg end
+  if not native_warned then
+    native_warned = true
+    util.warn("native helper can't read folders (%s), using cmd.exe instead", tostring(called and msg or ok))
+  end
+  return nil
+end
+
 function util.mkdir(path)
-  -- Windows only; quiet if it already exists.
+  if try_native("mkdir\t" .. path) then return end
+  -- Quiet if it already exists.
   os.execute('mkdir "' .. path:gsub("/", "\\") .. '" >nul 2>nul')
 end
 
--- Lists entries of a directory. kind = "dir" | "file".
-function util.list_dir(path, kind)
+-- cmd.exe prints this after the names. ":" can't be part of a name. Without it, cmd.exe
+-- did not run or was stopped, and an empty list does not mean an empty folder.
+local END = ":end:"
+
+local function list_with_cmd(path, kind)
   local flag = kind == "dir" and "/ad" or "/a-d"
-  local ok, p = pcall(io.popen, 'dir /b ' .. flag .. ' "' .. path:gsub("/", "\\") .. '" 2>nul')
-  local out = {}
-  if not ok or not p then return out end
-  for line in p:lines() do
-    line = line:gsub("\r", "")
-    if line ~= "" then out[#out + 1] = line end
+  local ok, p = pcall(io.popen, 'dir /b ' .. flag .. ' "' .. path:gsub("/", "\\") .. '" 2>nul & echo ' .. END)
+  if not ok or not p then return nil end
+  local out, complete = {}, false
+  pcall(function()
+    for line in p:lines() do
+      line = line:gsub("%s+$", "")
+      if line == END then complete = true elseif line ~= "" then out[#out + 1] = line end
+    end
+  end)
+  pcall(p.close, p)
+  return complete and out or nil
+end
+
+-- Lists entries of a directory. kind = "dir" | "file". A missing directory is empty.
+-- Second result: false if the directory could not be read at all.
+function util.list_dir(path, kind)
+  local out
+  local names = try_native("list\t" .. kind .. "\t" .. path)
+  if names then
+    out = {}
+    for name in names:gmatch("[^/]+") do
+      if name:sub(1, 1) ~= "?" then out[#out + 1] = name
+      else util.warn("'%s' in %s is skipped: use only English letters and digits in its name", name:sub(2), path) end
+    end
+  else
+    for try = 1, 3 do
+      out = list_with_cmd(path, kind)
+      if out then break end
+      util.warn("could not read %s (try %d of 3)", path, try)
+      local t = os.clock()
+      while try < 3 and os.clock() - t < 0.3 do end
+    end
+    if not out then
+      util.err("could not read %s: cmd.exe did not answer", path)
+      return {}, false
+    end
   end
-  p:close()
   table.sort(out, function(a, b) return a:lower() < b:lower() end)
-  return out
+  return out, true
 end
 
 -- Misc ------------------------------------------------------------------------

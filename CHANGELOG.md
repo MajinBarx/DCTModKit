@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.1 – 2026-12-12
+
+- Fixed: sometimes no mods were loaded at game start, without any message. The ModKit listed folders through `cmd.exe`
+  and treated a failed call like an empty folder. It now reads folders directly with `dctmk_native.dll`
+- If the native helper can't be used, `cmd.exe` is the fallback. Failed calls are noticed, repeated and logged
+- Mod folders with umlauts or accents are found. Folders with names that Lua can't open are named in the log
+- Mods load faster, because no `cmd.exe` is started any more
+
 ## v0.2.0 – 2026-12-12
 
 - Code patches: mods can change game code in memory with `patches/*.json` (byte pattern search, original bytes are

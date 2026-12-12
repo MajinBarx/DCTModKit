@@ -6,7 +6,7 @@ local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.2.0" }
+local api = { VERSION = "0.2.1" }
 
 function api.create(mod, kit)
   local id = mod.id
