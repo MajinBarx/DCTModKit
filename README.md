@@ -130,6 +130,11 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.json.decode/encode`, `DCT.json.array(t)` | JSON; `array` marks a table as a list so it is written as `[]` even when empty |
 | `require("module")` | Looks for `module.lua` in the mod's own folder first |
 
+**Settings:** put a complete, working set of defaults into `DCT.config(defaults)`. `config.json` may be missing (the
+DCT Launcher leaves it out when it packs a mod) or come from an older version without your newest settings. Only the
+top level is merged: a table in `config.json` replaces the whole default table. "Pack as ZIP" also leaves out files and
+folders that start with a dot, so an empty folder that only holds `.gitkeep` is not in the ZIP.
+
 **Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`,
 `data_reloaded`, `spawn:<Class>(obj)`.
 
