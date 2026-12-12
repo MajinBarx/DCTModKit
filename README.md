@@ -130,7 +130,37 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.json.decode/encode`, `DCT.json.array(t)` | JSON; `array` marks a table as a list so it is written as `[]` even when empty |
 | `require("module")` | Looks for `module.lua` in the mod's own folder first |
 
-**Settings:** put a complete, working set of defaults into `DCT.config(defaults)`. `config.json` may be missing (the
+#### Settings for players
+
+The [DCT Launcher](https://github.com/MajinBarx/DCT-Launcher) (0.3.0 or newer) shows a settings window for your mod if you
+describe the settings in `mod.json`. It writes the values to `config.json`, so `DCT.config()` reads them as usual.
+
+```json
+"settings": [
+  { "key": "stacking", "type": "bool", "default": true, "label": { "en": "Stack shelves", "de": "Regale stapeln" } },
+  { "key": "lane_width", "type": "number", "default": 25, "min": 20, "max": 25, "step": 1, "unit": "cm",
+    "label": { "en": "Cable lane width", "de": "Breite der Kabelspur" },
+    "help": { "en": "The game itself uses 20 cm.", "de": "Das Spiel selbst nutzt 20 cm." } },
+  { "key": "lang", "type": "choice", "default": "auto", "label": { "en": "Language", "de": "Sprache" },
+    "options": [ { "value": "auto", "label": { "en": "Like the game", "de": "Wie im Spiel" } }, "en", "de" ] },
+  { "key": "menu_key", "type": "key", "default": "F6", "label": { "en": "Menu key", "de": "Menütaste" } }
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `key` | Name in `config.json`. `table.name` reaches into a table |
+| `type` | `bool`, `number` (needs `min` and `max`, optional `step` and `unit`), `choice` (needs `options`) or `key` (key name for `DCT.key`) |
+| `default` | Required, and must be an allowed value. Use the same default in `DCT.config()` |
+| `label`, `help` | One text, or one per language. The launcher uses the Windows display language, otherwise English |
+
+- Players can only choose allowed values. Settings you don't list stay hidden, and the launcher does not touch them.
+- The limits only apply in the launcher. Players can still edit `config.json` by hand, so check critical values in Lua too.
+- If you use `table.name`, list every value of that table or use a top-level key instead: a table in `config.json`
+  replaces the whole default table.
+- "Check this mod" in the launcher names mistakes in the list. Older launchers and the ModKit ignore `settings`.
+
+**Defaults:** put a complete, working set of defaults into `DCT.config(defaults)`. `config.json` may be missing (the
 DCT Launcher leaves it out when it packs a mod) or come from an older version without your newest settings. Only the
 top level is merged: a table in `config.json` replaces the whole default table. "Pack as ZIP" also leaves out files and
 folders that start with a dot, so an empty folder that only holds `.gitkeep` is not in the ZIP.
