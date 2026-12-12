@@ -1,0 +1,366 @@
+// DCT ModKit native helper: reversible in-memory code patches.
+//
+// Loaded from Lua with package.loadlib(path, "dctmk_run"). It does not use the
+// Lua API: Lua writes native/request.txt, calls dctmk_run, reads native/result.txt.
+// Only the running process is changed, never a file of the game.
+//
+// Request, one command per line, fields separated by tabs:
+//   apply   <id> <offset> <find> <expect> <replace>
+//   probe   <id> <find>            (search only, changes nothing)
+//   revert  <id>
+//   revert_all
+//   selftest                       (patches a private test page, not the game)
+// Byte fields are hex ("84 C0 74"); <find> may contain ?? wildcards.
+// Result, one line per command:  <id> TAB ok|error TAB <message>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <tlhelp32.h>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr size_t kMaxPatch = 64;
+constexpr size_t kMinFixed = 6;   // fixed bytes a search pattern must have
+constexpr size_t kMaxThreads = 2048;
+
+struct Patch {
+  std::string id;
+  uint8_t* addr;
+  std::vector<uint8_t> original, replacement;
+};
+struct PatByte { uint8_t value; bool any; };
+
+std::vector<Patch> g_patches;     // currently applied
+HANDLE g_threads[kMaxThreads];
+CRITICAL_SECTION g_lock;
+HMODULE g_self;
+
+std::string fmt(const char* f, ...) {
+  char buf[512];
+  va_list a; va_start(a, f);
+  vsnprintf(buf, sizeof buf, f, a);
+  va_end(a);
+  return buf;
+}
+
+int hexval(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+bool parse_bytes(const std::string& s, bool wildcards, std::vector<PatByte>& out) {
+  out.clear();
+  for (size_t i = 0; i < s.size();) {
+    if (s[i] == ' ') { ++i; continue; }
+    if (i + 1 >= s.size()) return false;
+    if (s[i] == '?' && s[i + 1] == '?') {
+      if (!wildcards) return false;
+      out.push_back({0, true});
+    } else {
+      int h = hexval(s[i]), l = hexval(s[i + 1]);
+      if (h < 0 || l < 0) return false;
+      out.push_back({static_cast<uint8_t>(h * 16 + l), false});
+    }
+    i += 2;
+    if (i < s.size() && s[i] != ' ') return false;
+  }
+  return !out.empty();
+}
+
+std::vector<uint8_t> plain(const std::vector<PatByte>& p) {
+  std::vector<uint8_t> v;
+  for (auto& b : p) v.push_back(b.value);
+  return v;
+}
+
+// Scans one readable range; stops once `hits` holds two matches.
+void scan_range(uint8_t* begin, uint8_t* end, const std::vector<PatByte>& pat,
+                size_t anchor, std::vector<uint8_t*>& hits) {
+  size_t n = pat.size();
+  if (static_cast<size_t>(end - begin) < n) return;
+  uint8_t* p = begin + anchor;
+  uint8_t* last = end - n + anchor;  // last valid anchor position
+  while (p <= last && hits.size() < 2) {
+    p = static_cast<uint8_t*>(memchr(p, pat[anchor].value, last - p + 1));
+    if (!p) return;
+    uint8_t* s = p - anchor;
+    size_t i = 0;
+    while (i < n && (pat[i].any || s[i] == pat[i].value)) ++i;
+    if (i == n) hits.push_back(s);
+    ++p;
+  }
+}
+
+bool readable(DWORD protect) {
+  if (protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+  return (protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                     PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+
+// Searches the executable sections of the main module.
+std::string find_unique(const std::vector<PatByte>& pat, uint8_t*& result) {
+  size_t fixed = 0, anchor = 0, best = SIZE_MAX;
+  for (size_t i = 0; i < pat.size(); ++i) {
+    if (pat[i].any) continue;
+    ++fixed;
+    // Prefer an anchor byte that is rare in x64 code.
+    uint8_t v = pat[i].value;
+    size_t cost = (v == 0x00 || v == 0x48 || v == 0xFF || v == 0x8B || v == 0xCC) ? 2
+                : (v == 0x89 || v == 0x24 || v == 0x0F || v == 0x01 || v == 0x8D) ? 1 : 0;
+    if (cost < best) { best = cost; anchor = i; }
+  }
+  if (fixed < kMinFixed) return fmt("pattern needs at least %zu fixed bytes", kMinFixed);
+
+  auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+  auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+  auto* sec = IMAGE_FIRST_SECTION(nt);
+  std::vector<uint8_t*> hits;
+  for (int i = 0; i < nt->FileHeader.NumberOfSections && hits.size() < 2; ++i) {
+    if (!(sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+    uint8_t* p = base + sec[i].VirtualAddress;
+    uint8_t* end = p + sec[i].Misc.VirtualSize;
+    // Merge neighbouring readable regions so matches across them are found.
+    uint8_t* run = nullptr;
+    while (p < end && hits.size() < 2) {
+      MEMORY_BASIC_INFORMATION mbi;
+      if (!VirtualQuery(p, &mbi, sizeof mbi)) break;
+      uint8_t* next = static_cast<uint8_t*>(mbi.BaseAddress) + mbi.RegionSize;
+      if (next > end) next = end;
+      bool ok = mbi.State == MEM_COMMIT && readable(mbi.Protect);
+      if (ok && !run) run = p;
+      if (!ok && run) { scan_range(run, p, pat, anchor, hits); run = nullptr; }
+      p = next;
+    }
+    if (run && hits.size() < 2) scan_range(run, p, pat, anchor, hits);
+  }
+  if (hits.empty()) return "pattern not found (other game version?)";
+  if (hits.size() > 1) return "pattern is not unique";
+  result = hits[0];
+  return "";
+}
+
+// Writes code while all other threads are paused. No heap use while paused:
+// a paused thread may own the heap lock.
+std::string write_code(uint8_t* addr, const uint8_t* bytes, size_t len) {
+  if (len == 0 || len > kMaxPatch) return "patch length must be 1..64 bytes";
+  DWORD old;
+  if (!VirtualProtect(addr, len, PAGE_EXECUTE_READWRITE, &old))
+    return fmt("VirtualProtect failed (%lu)", GetLastError());
+
+  const DWORD pid = GetCurrentProcessId(), me = GetCurrentThreadId();
+  bool written = false, snapshot_ok = true, pause_ok = true;
+  for (int attempt = 0; attempt < 50 && !written && snapshot_ok && pause_ok; ++attempt) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) { snapshot_ok = false; break; }
+    size_t n = 0;
+    THREADENTRY32 te; te.dwSize = sizeof te;
+    for (BOOL more = Thread32First(snap, &te); more; more = Thread32Next(snap, &te)) {
+      if (te.th32OwnerProcessID != pid || te.th32ThreadID == me) continue;
+      if (n == kMaxThreads) { pause_ok = false; break; }
+      HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, te.th32ThreadID);
+      if (h) g_threads[n++] = h;
+      else if (GetLastError() != ERROR_INVALID_PARAMETER) pause_ok = false;  // not just exited
+    }
+    CloseHandle(snap);
+
+    bool busy = !pause_ok;
+    size_t paused = 0;
+    for (; paused < n && !busy; ++paused) {
+      if (SuspendThread(g_threads[paused]) == static_cast<DWORD>(-1)) {
+        CloseHandle(g_threads[paused]);  // thread has ended
+        g_threads[paused] = nullptr;
+        continue;
+      }
+      alignas(16) CONTEXT ctx;
+      ctx.ContextFlags = CONTEXT_CONTROL;
+      if (!GetThreadContext(g_threads[paused], &ctx)) busy = true;
+      else {
+        auto ip = reinterpret_cast<uint8_t*>(ctx.Rip);
+        if (ip > addr && ip < addr + len) busy = true;  // inside the patched bytes
+      }
+    }
+    if (!busy) {
+      memcpy(addr, bytes, len);
+      FlushInstructionCache(GetCurrentProcess(), addr, len);
+      written = true;
+    }
+    for (size_t i = 0; i < paused; ++i) if (g_threads[i]) ResumeThread(g_threads[i]);
+    for (size_t i = 0; i < n; ++i) if (g_threads[i]) CloseHandle(g_threads[i]);
+    if (!written && pause_ok) Sleep(1);
+  }
+  DWORD tmp;
+  VirtualProtect(addr, len, old, &tmp);
+  if (!snapshot_ok) return "could not list threads";
+  if (!pause_ok) return "could not pause all threads";
+  if (!written) return "code is busy, not patched";
+  if (memcmp(addr, bytes, len) != 0) return "readback mismatch";
+  return "";
+}
+
+std::string rva(const uint8_t* p) {
+  return fmt("exe+0x%llX", static_cast<unsigned long long>(
+      p - reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr))));
+}
+
+std::string do_apply(const std::vector<std::string>& f, std::string& msg) {
+  if (f.size() != 6) return "malformed request";
+  for (auto& p : g_patches) if (p.id == f[1]) { msg = "already active at " + rva(p.addr); return ""; }
+  std::vector<PatByte> find, expect, repl;
+  if (!parse_bytes(f[3], true, find)) return "bad 'find' bytes";
+  if (!parse_bytes(f[4], false, expect)) return "bad 'expect' bytes";
+  if (!parse_bytes(f[5], false, repl)) return "bad 'replace' bytes";
+  if (expect.size() != repl.size()) return "'expect' and 'replace' differ in length";
+  if (expect.size() > kMaxPatch) return "patch is longer than 64 bytes";
+  char* tail = nullptr;
+  unsigned long off = strtoul(f[2].c_str(), &tail, 10);
+  if (f[2].empty() || *tail || off > find.size() || off + expect.size() > find.size())
+    return "patch must lie inside the 'find' pattern";
+
+  uint8_t* hit = nullptr;
+  std::string e = find_unique(find, hit);
+  if (!e.empty()) return e;
+  uint8_t* addr = hit + off;
+  auto want = plain(expect), repb = plain(repl);
+  for (auto& p : g_patches)
+    if (addr < p.addr + p.original.size() && p.addr < addr + want.size())
+      return "overlaps active patch '" + p.id + "'";
+  if (memcmp(addr, want.data(), want.size()) != 0) return "original bytes differ from 'expect'";
+
+  // Recorded first, so that nothing can fail between writing and remembering.
+  g_patches.push_back({f[1], addr, want, repb});
+  e = write_code(addr, repb.data(), repb.size());
+  if (!e.empty()) {
+    if (memcmp(addr, want.data(), want.size()) == 0) g_patches.pop_back();
+    return e;
+  }
+  msg = "patched " + fmt("%zu", repb.size()) + " bytes at " + rva(addr);
+  return "";
+}
+
+std::string revert_at(size_t i, std::string& msg) {
+  Patch& p = g_patches[i];
+  if (memcmp(p.addr, p.replacement.data(), p.replacement.size()) != 0)
+    return "bytes were changed by someone else, left as they are";
+  std::string e = write_code(p.addr, p.original.data(), p.original.size());
+  if (!e.empty()) return e;
+  msg = "restored at " + rva(p.addr);
+  g_patches.erase(g_patches.begin() + i);
+  return "";
+}
+
+// Runs the real write path on a private page: a function returning 1 becomes 2.
+std::string do_selftest(std::string& msg) {
+  static const uint8_t code[] = {0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3};  // mov eax,1; ret
+  auto* page = static_cast<uint8_t*>(
+      VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+  if (!page) return "VirtualAlloc failed";
+  memcpy(page, code, sizeof code);
+  DWORD old;
+  VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &old);
+  auto fn = reinterpret_cast<int (*)()>(page);
+  const uint8_t two = 2, one = 1;
+  int before = fn();
+  std::string e = write_code(page + 1, &two, 1);
+  int patched = fn();
+  if (e.empty()) e = write_code(page + 1, &one, 1);
+  int after = fn();
+  VirtualFree(page, 0, MEM_RELEASE);
+  if (!e.empty()) return e;
+  if (before != 1 || patched != 2 || after != 1)
+    return fmt("wrong results %d/%d/%d", before, patched, after);
+  msg = "patch and restore work (1 -> 2 -> 1)";
+  return "";
+}
+
+std::wstring own_dir() {
+  wchar_t buf[2048];
+  DWORD n = GetModuleFileNameW(g_self, buf, 2048);
+  std::wstring s(buf, n);
+  return s.substr(0, s.find_last_of(L"\\/") + 1);
+}
+
+void run() {
+  std::wstring dir = own_dir();
+  std::string in, out;
+  FILE* f = nullptr;
+  if (_wfopen_s(&f, (dir + L"request.txt").c_str(), L"rb") == 0 && f) {
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) in.append(buf, n);
+    fclose(f);
+  }
+  size_t pos = 0;
+  while (pos < in.size()) {
+    size_t nl = in.find('\n', pos);
+    if (nl == std::string::npos) nl = in.size();
+    std::string line = in.substr(pos, nl - pos);
+    pos = nl + 1;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty()) continue;
+    std::vector<std::string> a;
+    for (size_t s = 0;;) {
+      size_t t = line.find('\t', s);
+      a.push_back(line.substr(s, t == std::string::npos ? t : t - s));
+      if (t == std::string::npos) break;
+      s = t + 1;
+    }
+    std::string id = a.size() > 1 ? a[1] : a[0], msg, e;
+    if (a[0] == "apply") {
+      e = do_apply(a, msg);
+    } else if (a[0] == "probe" && a.size() == 3) {
+      std::vector<PatByte> pat;
+      uint8_t* hit = nullptr;
+      e = parse_bytes(a[2], true, pat) ? find_unique(pat, hit) : "bad 'find' bytes";
+      if (e.empty()) msg = "found once at " + rva(hit);
+    } else if (a[0] == "revert" && a.size() == 2) {
+      e = "not active";
+      for (size_t i = 0; i < g_patches.size(); ++i)
+        if (g_patches[i].id == id) { e = revert_at(i, msg); break; }
+    } else if (a[0] == "revert_all") {
+      size_t n = 0;
+      for (size_t i = g_patches.size(); i-- > 0;) {
+        std::string m, pid = g_patches[i].id, r = revert_at(i, m);
+        if (r.empty()) ++n; else e += (e.empty() ? "" : "; ") + pid + ": " + r;
+      }
+      msg = fmt("%zu restored", n);
+    } else if (a[0] == "selftest") {
+      e = do_selftest(msg);
+    } else {
+      e = "unknown command";
+    }
+    out += id + "\t" + (e.empty() ? "ok\t" + msg : "error\t" + e) + "\n";
+  }
+  if (_wfopen_s(&f, (dir + L"result.txt").c_str(), L"wb") == 0 && f) {
+    fwrite(out.data(), 1, out.size(), f);
+    fclose(f);
+  }
+}
+
+}  // namespace
+
+// Signature-compatible with lua_CFunction; returns no Lua values.
+extern "C" __declspec(dllexport) int dctmk_run(void*) {
+  EnterCriticalSection(&g_lock);
+  try { run(); } catch (...) {}  // a missing result.txt tells Lua it failed
+  LeaveCriticalSection(&g_lock);
+  return 0;
+}
+
+BOOL APIENTRY DllMain(HMODULE m, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_ATTACH) {
+    g_self = m;
+    InitializeCriticalSection(&g_lock);
+    DisableThreadLibraryCalls(m);
+  }
+  return TRUE;
+}

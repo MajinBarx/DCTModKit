@@ -4,3 +4,5 @@ DCTMods/_dump/
 DCTMods/*/config.json
 # Build output
 dist/
+native/build/
+ue4ss/Mods/DCTModKit/Scripts/native/*.txt

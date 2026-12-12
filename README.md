@@ -1,7 +1,7 @@
 # DCT ModKit – a modding interface for DataCenter Tycoon
 
 A mod interface for **DataCenter Tycoon** (Unreal Engine 5.8). It runs as a layer on top of
-[UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and works at runtime through Unreal's reflection system.
+[UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and works at runtime through Unreal's reflection system. Optional code patches change the running process only.
 The game's encrypted content packages are **not** touched.
 
 > Unofficial community project. Not affiliated with or endorsed by the developer of DataCenter Tycoon.
@@ -11,6 +11,7 @@ The game's encrypted content packages are **not** touched.
 - **Data mods without code:** change prices, delivery times, interest rates, staff behaviour, failure rates and
   1,000+ other values with a JSON file.
 - **Lua mods:** react to game events, hook game functions, add key binds and timers, read per-mod config files.
+- **Code patches (experimental):** change hard-coded rules in memory. Off until the player approves the mod.
 - **Mod management:** load order, dependencies with version checks, per-mod multiplayer policy, hot reload of
   data mods, and a dump of every tweakable value in the game.
 
@@ -18,7 +19,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.1.0.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.2.0.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -34,9 +35,9 @@ To remove UE4SS too, delete `dwmapi.dll` and the `ue4ss` folder in `AITycoon\Bin
 
 | Key | Action |
 |---|---|
-| Ctrl+F7 | Reload `tweaks/*.json` of all mods (no restart needed) |
+| Ctrl+F7 | Reload `tweaks/*.json` and `patches/*.json` of all mods (no restart needed) |
 | Ctrl+F8 | Write every tweakable game value to `DCTMods/_dump/` |
-| Ctrl+F9 | Print the status of all mods to the UE4SS log |
+| Ctrl+F9 | Print the status of all mods to the UE4SS log and test the code patch helper |
 
 ## Creating a mod
 
@@ -149,6 +150,32 @@ built ones.
 
 To find more function names, enable the header dump in `UE4SS-settings.ini` and press Ctrl+H / Ctrl+J in game.
 
+### Code patches: patches/*.json (experimental)
+
+For rules that are hard-coded in the game. Needs `"min_modkit": "0.2.0"`. The bytes below are only an illustration:
+
+```json
+{ "patches": [ {
+    "name": "Short description",
+    "find":    "84 C0 74 ?? 48 8B 5C 24 30",
+    "offset":  2,
+    "expect":  "74",
+    "replace": "EB"
+} ] }
+```
+
+- `find` must match **exactly once** in the game's code (`??` = any byte, at least 6 fixed bytes).
+- `offset` counts from the start of the match. `expect` and `replace` have the same length (max. 64 bytes) and lie inside `find`.
+- If anything does not match, nothing is changed and the reason is logged. All patches in one file are applied together or not at all.
+- Only the running process is changed, never a file. Ctrl+F7 undoes and re-applies patches.
+
+**Players:** code patches are off by default. To allow them, add the mod id as a line to `DCTMods/code_patches.txt`.
+Only do this for mods you trust: a wrong patch can crash the game or damage a save, so back up your saves first.
+
+`dctmk_native.dll` is not signed and changes code of a running program, so some antivirus tools may flag it.
+It is only loaded when an approved mod has patches, when you press Ctrl+F9, or at game start if it was used before.
+The helper DLL is built from [`native/`](native) with `native/build.ps1` (Visual Studio 2022 C++ Build Tools).
+
 ### What can be changed (excerpt from the dump)
 
 - **Buildables** (`asset:/Game/DCT/Data/DA_Build_*`, 132 of them): `Cost`, `RefundFraction`, `DisplayName`,
@@ -171,9 +198,11 @@ Values the game reads only once when a save is loaded take effect on the next lo
 
 - No new 3D models, textures or buildables as new assets. The game's paks are encrypted and signed, and this
   project deliberately does not work around that protection.
-- Lua code is loaded at game start. Hot reload covers `tweaks/*.json` only; for code, restart the game or use
+- Lua code is loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for code, restart the game or use
   UE4SS' own "restart all mods" feature.
 - Game updates may rename properties. Missing paths are logged and skipped; they do not crash the game.
+- Code patches can stop matching after a game update. They are then skipped and the reason is logged.
+- Code patches are untested in co-op.
 - Online co-op: only use value-changing mods when everyone in the session agrees.
 
 ## Requirements

@@ -4,6 +4,7 @@ local json = require("dctmk.json")
 local ue = require("dctmk.ue")
 local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
+local patches = require("dctmk.patches")
 local api = require("dctmk.api")
 
 local kit = {
@@ -137,6 +138,17 @@ local function make_env(m, DCT)
   return env
 end
 
+-- Data: patches/*.json (code patches, off until the player approves the mod)
+local function load_patches(m)
+  local dir = util.join(m.dir, "patches")
+  for _, f in ipairs(util.list_dir(dir, "file")) do
+    if f:lower():match("%.json$") then
+      local ok, e = pcall(patches.load_file, m.id, util.join(dir, f), json)
+      if not ok then util.err("[%s] %s: %s", m.id, f, tostring(e)) end
+    end
+  end
+end
+
 local function load_mod(m)
   local reason = check_requirements(m)
   if reason then m.state = "failed"; m.error = reason; return end
@@ -166,6 +178,7 @@ local function load_mod(m)
       return
     end
   end
+  load_patches(m)
   m.state = "loaded"
 end
 
@@ -213,17 +226,19 @@ function kit.load_all(mods_dir)
 end
 
 -- Multiplayer: tweaks of host_only mods apply only with authority (solo/host).
-tweaks.filter = function(entry)
-  local m = kit.mods_by_id[entry.mod]
+local function mod_allowed(id)
+  local m = kit.mods_by_id[id]
   if m and m.multiplayer == "any" then return true end
   return ue.has_authority()
 end
+tweaks.filter = function(entry) return mod_allowed(entry.mod) end
 
 function kit.reapply(reason)
   kit.reapply_pending = false
   local s = tweaks.reapply()
   util.log("tweaks (%s): %d applied, %d failed, %d waiting for content, %d skipped (no authority)",
     reason, s.applied, s.failed, s.pending, s.skipped)
+  util.try("code patches", patches.sync, mod_allowed)
   events.emit("tweaks_applied", s.applied)
 end
 
@@ -238,6 +253,7 @@ end
 -- or UE4SS' own "restart all mods" key.
 function kit.reload_data()
   tweaks.clear()
+  util.try("code patches", patches.clear)
   for _, m in ipairs(kit.mods) do
     if m.state == "loaded" then
       local dir = util.join(m.dir, "tweaks")
@@ -247,6 +263,7 @@ function kit.reload_data()
           if not ok then util.err("[%s] %s: %s", m.id, f, tostring(e)) end
         end
       end
+      load_patches(m)
     end
   end
   kit.reapply("hot reload")
@@ -262,6 +279,7 @@ function kit.status_text()
     local m = kit.mods_by_id[id]
     lines[#lines + 1] = string.format("  %-24s %-8s %s%s", id, m.version, m.state, m.error and (" - " .. m.error) or "")
   end
+  for _, l in ipairs(patches.status_lines()) do lines[#lines + 1] = l end
   return table.concat(lines, "\n")
 end
 

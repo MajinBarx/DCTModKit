@@ -1,0 +1,78 @@
+// Offline test for dctmk_native.dll: patches a function of this test program.
+#include <windows.h>
+#include <cstdio>
+#include <atomic>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#pragma section(".tcode", read, execute)
+// mov eax,0x11223344 ; xor eax,0x55667788 ; ret
+__declspec(allocate(".tcode")) extern const unsigned char target[] = {
+    0xB8, 0x44, 0x33, 0x22, 0x11, 0x35, 0x88, 0x77, 0x66, 0x55, 0xC3, 0xCC};
+__declspec(allocate(".tcode")) extern const unsigned char dup[] = {
+    0xB9, 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0xC3, 0xCC, 0xB9, 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0xC3, 0xCC};
+
+static int (*run_)(void*);
+static std::string dir;
+static int fails = 0;
+
+static std::string call(const std::string& req) {
+  DeleteFileA((dir + "result.txt").c_str());
+  { std::ofstream(dir + "request.txt", std::ios::binary) << req; }
+  run_(nullptr);
+  std::stringstream s; s << std::ifstream(dir + "result.txt", std::ios::binary).rdbuf();
+  return s.str();
+}
+static void check(const char* name, bool ok, const std::string& got = "") {
+  printf("%s  %s  %s\n", ok ? "PASS" : "FAIL", name, got.c_str());
+  if (!ok) ++fails;
+}
+static bool has(const std::string& s, const char* t) { return s.find(t) != std::string::npos; }
+
+int main(int argc, char** argv) {
+  std::string dll = argv[1];
+  dir = dll.substr(0, dll.find_last_of("\\/") + 1);
+  HMODULE m = LoadLibraryA(dll.c_str());
+  run_ = m ? reinterpret_cast<int (*)(void*)>(GetProcAddress(m, "dctmk_run")) : nullptr;
+  if (!run_) { printf("FAIL load %lu\n", GetLastError()); return 1; }
+  auto fn = reinterpret_cast<int (*)()>(const_cast<unsigned char*>(target));
+  const int A = 0x11223344 ^ 0x55667788, B = 0x11223345 ^ 0x55667788;
+  const std::string find = "B8 44 33 ?? 11 35 88 77 66 55";
+  std::string r;
+
+  r = call("selftest\n"); check("selftest", has(r, "\tok\t"), r);
+  r = call("probe\tp\t" + find + "\n"); check("probe", has(r, "found once") && fn() == A, r);
+  r = call("apply\tx\t1\t" + find + "\t45\t46\n"); check("wrong expect refused", has(r, "differ from") && fn() == A, r);
+  r = call("apply\tx\t0\tB9 DE AD BE EF 01\tB9\tB8\n"); check("ambiguous refused", has(r, "not unique"), r);
+  r = call("apply\tx\t0\tB8 44 33 ?? ?? ??\tB8\tB9\n"); check("short pattern refused", has(r, "at least"), r);
+  r = call("apply\tx\t0\tB8 44 33 22 11 35 99 77 66 55\tB8\tB9\n"); check("not found", has(r, "not found"), r);
+  r = call("apply\tx\t9\t" + find + "\t55 C3\t55 C3\n"); check("outside pattern refused", has(r, "inside"), r);
+  r = call("apply\tx\t-1\t" + find + "\t55\t55\n"); check("negative offset refused", has(r, "inside"), r);
+  r = call("apply\tx\t1\t" + find + "\t44\t45 00\n"); check("length mismatch refused", has(r, "length"), r);
+  r = call("apply\tx\t1\t" + find + "\tZZ\t45\n"); check("bad hex refused", has(r, "bad 'expect'"), r);
+  r = call("apply\ta\t1\t" + find + "\t44\t45\n"); check("apply", has(r, "\tok\t") && fn() == B, r);
+  r = call("apply\ta\t1\t" + find + "\t44\t45\n"); check("apply twice", has(r, "already active") && fn() == B, r);
+  r = call("apply\tb\t1\tB8 45 33 22 11 35 88\t45\t46\n"); check("overlap refused", has(r, "overlaps") && fn() == B, r);
+  r = call("revert\ta\n"); check("revert", has(r, "restored at") && fn() == A, r);
+  r = call("revert\ta\n"); check("revert twice", has(r, "not active"), r);
+  r = call("apply\ta\t1\t" + find + "\t44\t45\nrevert_all\n"); check("revert_all", has(r, "1 restored") && fn() == A, r);
+  MEMORY_BASIC_INFORMATION mbi; VirtualQuery(target, &mbi, sizeof mbi);
+  check("page protection restored", mbi.Protect == PAGE_EXECUTE_READ);
+
+  // Patch repeatedly while other threads run the code and use the heap.
+  std::atomic<bool> stop{false}; std::atomic<long> bad{0}, calls{0};
+  std::vector<std::thread> ts;
+  for (int i = 0; i < 8; ++i) ts.emplace_back([&] {
+    while (!stop) { int v = fn(); if (v != A && v != B) ++bad; delete[] new char[64 + (calls++ % 999)]; }
+  });
+  bool ok = true;
+  for (int i = 0; i < 100; ++i)
+    ok &= has(call("apply\ta\t1\t" + find + "\t44\t45\n"), "\tok\t") && has(call("revert\ta\n"), "\tok\t");
+  stop = true; for (auto& t : ts) t.join();
+  check("100x under load", ok && bad == 0 && fn() == A, std::to_string(calls.load()) + " calls");
+  printf("%d failed\n", fails);
+  return fails != 0;
+}

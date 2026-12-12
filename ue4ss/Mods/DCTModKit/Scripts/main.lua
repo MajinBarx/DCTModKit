@@ -6,7 +6,7 @@
 --
 -- Keys:  Ctrl+F7  reload tweaks/*.json of all mods
 --        Ctrl+F8  dump tweakable game values to DCTMods/_dump/
---        Ctrl+F9  print mod status to the UE4SS console
+--        Ctrl+F9  print mod status and test the code patch helper
 
 local script_dir = (debug.getinfo(1, "S").source:gsub("^@", ""):gsub("\\", "/"):match("^(.*)/[^/]*$")) or "."
 package.path = script_dir .. "/?.lua;" .. package.path
@@ -17,6 +17,7 @@ local ue = require("dctmk.ue")
 local kit = require("dctmk.kit")
 local api = require("dctmk.api")
 local inspector = require("dctmk.inspector")
+local patches = require("dctmk.patches")
 
 -- Scripts -> DCTModKit -> Mods -> ue4ss -> Win64 -> Binaries -> AITycoon -> game root
 local game_root
@@ -32,6 +33,7 @@ local mods_dir = os.getenv("DCT_MODS_DIR") or util.join(game_root, "DCTMods")
 
 util.log("DCT ModKit %s starting, mods folder: %s", api.VERSION, mods_dir)
 
+util.try("code patches", patches.init, util.join(script_dir, "native"), mods_dir)
 util.try("loading mods", kit.load_all, mods_dir)
 util.try("wiring game events", kit.wire_game)
 
@@ -50,6 +52,10 @@ bind("F8", function()
     #s.settings, #s.assets, out, #s.missing)
 end)
 
-bind("F9", function() util.log("\n" .. kit.status_text()) end)
+bind("F9", function()
+  util.log("\n" .. kit.status_text())
+  local ok, msg = patches.selftest()
+  util.log("code patch helper: %s - %s", ok and "OK" or "NOT AVAILABLE", msg)
+end)
 
 util.log("ready")

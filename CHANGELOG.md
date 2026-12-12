@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.0 – 2026-12-12
+
+- Code patches: mods can change game code in memory with `patches/*.json` (byte pattern search, original bytes are
+  checked first, reversible, all-or-nothing per file). Off until the player lists the mod in `DCTMods/code_patches.txt`
+- New native helper `dctmk_native.dll` (source, build script and offline test in `native/`)
+- Ctrl+F9 also tests the native helper
+
 ## v0.1.0 – 2026-12-10
 
 First public release. Tested with DataCenter Tycoon (UE 5.8) and UE4SS v4.0.0.
