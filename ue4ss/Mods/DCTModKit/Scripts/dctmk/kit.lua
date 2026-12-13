@@ -6,6 +6,7 @@ local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
 local patches = require("dctmk.patches")
 local parts = require("dctmk.parts")
+local deliveries = require("dctmk.deliveries")
 local api = require("dctmk.api")
 
 local kit = {
@@ -342,6 +343,7 @@ end
 
 function kit.wire_game()
   ue.on_map_loaded(function(world)
+    deliveries.reset()
     ue.in_game_thread(function()
       kit.reapply("map loaded")
       emit_map_loaded(world)
@@ -349,11 +351,13 @@ function kit.wire_game()
   end)
 
   ue.notify_on_new("DCTGameState", function(gs)
+    deliveries.reset()
     -- Give the game a moment to finish loading the save.
     ue.delay(1000, function()
       if not ue.is_valid(gs) then return end
       kit.reapply("game ready")
       emit_map_loaded(ue.world())
+      deliveries.reset(gs)
       events.emit("game_ready", gs)
     end)
   end)

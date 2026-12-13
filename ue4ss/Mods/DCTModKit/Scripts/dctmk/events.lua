@@ -9,6 +9,8 @@ local events = { handlers = {} }
 --   "map_loaded"             (world)            after every map load
 --   "game_ready"             (game_state)       a DCTGameState exists (save loaded / new game)
 --   "tweaks_applied"         (count)            after tweaks were (re)applied
+--   "delivery_ordered"       (delivery)         a supply order is on its way
+--   "delivery_arrived"       (delivery)         a supply order has arrived
 --   "spawn:<ClassName>"      (object)           an object of that class was created
 -- Mods may fire and listen to their own events too (e.g. "mymod:something").
 

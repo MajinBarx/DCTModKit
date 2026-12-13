@@ -20,7 +20,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.3.0.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.4.0.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -179,6 +179,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.get(obj, path)`, `DCT.set(obj, path, value)` | Read / write properties |
 | `DCT.value(v)` | FString/FName/FText → Lua string |
 | `DCT.game_state()`, `DCT.player()`, `DCT.world()` | Central game objects |
+| `DCT.deliveries()` | Supply orders on their way (see Deliveries below) |
 | `DCT.has_authority()` | `true` in single player and for the host |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
@@ -222,7 +223,25 @@ top level is merged: a table in `config.json` replaces the whole default table. 
 folders that start with a dot, so an empty folder that only holds `.gitkeep` is not in the ZIP.
 
 **Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`,
-`data_reloaded`, `spawn:<Class>(obj)`.
+`data_reloaded`, `spawn:<Class>(obj)`, `delivery_ordered(delivery)`, `delivery_arrived(delivery)`.
+
+**Deliveries** (ModKit 0.4.0 or newer, so set `"min_modkit": "0.4.0"`):
+
+```lua
+DCT.on("delivery_arrived", function(d)
+  for _, line in ipairs(d.items) do DCT.log("%s x%d arrived at %s", line.item, line.count, d.destination) end
+end)
+```
+
+- A delivery has `id`, `items` (a list of `{ item, count }`), `destination` (`parcel_station`, `freight_dock` or `bot_hub`),
+  `express` and `auto` (both `true` or `false`).
+- `DCT.deliveries()` returns all deliveries on their way, or `nil` while no game is running.
+- The ModKit looks once per second, so events can come up to a second late. Orders that are already in a save when it
+  loads only fire `delivery_arrived`.
+- An order counts as arrived when the game removes it from its list of open orders. At the parcel station that is when the
+  items are in the tray. If the tray is full, the order keeps waiting and has not arrived yet. With a freight truck it is
+  when the truck reaches the dock, before all crates are unloaded. Crates for the bot hub also come by truck.
+- Tested in game with the parcel station and one truck for the bot hub. Trucks for the freight dock and co-op are untested.
 
 Parameters in `DCT.hook` callbacks arrive wrapped; get the value with `:get()`, e.g.
 `function(self, amount) local rack = self:get() end`.

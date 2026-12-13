@@ -4,9 +4,10 @@ local util = require("dctmk.util")
 local ue = require("dctmk.ue")
 local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
+local deliveries = require("dctmk.deliveries")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.3.0" }
+local api = { VERSION = "0.4.0" }
 
 function api.create(mod, kit)
   local id = mod.id
@@ -20,7 +21,10 @@ function api.create(mod, kit)
   function DCT.warn(fmt, ...) DCT.log("WARN: " .. tostring(fmt), ...) end
 
   -- Events --------------------------------------------------------------------
-  function DCT.on(name, fn) events.on(id, name, fn) end
+  function DCT.on(name, fn)
+    events.on(id, name, fn)
+    if name == "delivery_ordered" or name == "delivery_arrived" then deliveries.start() end
+  end
   function DCT.emit(name, ...) return events.emit(name, ...) end
 
   -- Called for every object of a class that is created from now on.
@@ -87,6 +91,7 @@ function api.create(mod, kit)
   DCT.has_authority = ue.has_authority
   function DCT.game_state() return ue.find_first("DCTGameState") end
   function DCT.player() return ue.find_first("DCTPlayerController") end
+  DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.
   function DCT.tweak(entry)

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.0 – 2026-12-13
+
+- New events `delivery_ordered` and `delivery_arrived`: mods can react when a supply order is placed and when it arrives
+- `DCT.deliveries()` returns all supply orders that are on their way, with items, destination, express and auto
+
 ## v0.3.0 – 2026-12-13
 
 - New hardware parts without code: `parts/*.json` copies an existing part and changes its name, price and values
