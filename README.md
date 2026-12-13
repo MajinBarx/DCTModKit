@@ -25,7 +25,7 @@ The game's encrypted content packages are **not** touched.
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
    ```
    Use your own game folder (Steam → right-click the game → Manage → Browse local files).
-   If UE4SS is already installed, leave out `-UE4SSZip`.
+   If UE4SS 4.0.0 or newer is already installed, leave out `-UE4SSZip`. UE4SS 3.x does not work: remove it first.
 4. Start the game. `ue4ss\UE4SS.log` (next to the game's `.exe`) shows `[DCTModKit] ready`.
 
 **Uninstall:** `.\install.ps1 -GamePath "..." -Uninstall` removes the ModKit; your mods in `DCTMods` are kept.
@@ -67,6 +67,24 @@ DataCenter Tycoon/
   "multiplayer": "host_only"
 }
 ```
+
+Only `mod.json` itself is required. All fields are optional, but set at least `id`, `name` and `version`.
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique name: letters, digits, `_` and `-`. Default: the folder name |
+| `name`, `version`, `author`, `description` | Shown to players. `version` is also used for `requires` |
+| `descriptions` | The description in other languages, e.g. `{ "de": "Was der Mod macht" }`. Only the DCT Launcher uses it; `description` is the fallback |
+| `enabled` | `false` turns the mod off, whatever `load_order.txt` says. Default: `true` |
+| `main` | Lua file to run, relative to the mod folder. Default: `main.lua` |
+| `min_modkit` | Oldest ModKit version the mod works with |
+| `requires` | Mods that must be loaded, with their minimum version (`""` = any version) |
+| `load_after` | Mods that load before this one if they are installed |
+| `multiplayer` | `host_only` (default) or `any`, see below |
+| `settings` | Settings for players, see [below](#settings-for-players) |
+
+**Load order:** `requires` and `load_after` always come first, then `load_order.txt`, then the alphabet. So a mod can
+load later than its place in `load_order.txt` or in the launcher suggests.
 
 `multiplayer`: with `host_only` (default) tweaks only apply in single player and for the host of a co-op
 session. With `any` they also apply on clients, e.g. for purely visual or local mods.
@@ -206,6 +224,8 @@ For rules that are hard-coded in the game. Needs `"min_modkit": "0.2.0"`. The by
 
 **Players:** code patches are off by default. To allow them, add the mod id as a line to `DCTMods/code_patches.txt`.
 Only do this for mods you trust: a wrong patch can crash the game or damage a save, so back up your saves first.
+Without this permission only the code patches stay off. The mod's tweaks and Lua code still run. To turn off the whole
+mod, add `-ModId` to `load_order.txt`.
 
 `dctmk_native.dll` is not signed and changes code of a running program, so some antivirus tools may flag it.
 It is loaded at every game start to read the mod folders. It only changes game code for mods you approved.

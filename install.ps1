@@ -20,7 +20,7 @@ if (-not (Test-Path (Join-Path $win64 'AITycoon-Win64-Shipping.exe'))) {
 }
 
 function Get-ModsRoot {
-  # UE4SS 4.x keeps its files in Win64\ue4ss, 3.x directly in Win64.
+  # For -Uninstall: UE4SS 4.x keeps its files in Win64\ue4ss, 3.x directly in Win64.
   $v4 = Join-Path $win64 'ue4ss'
   if (Test-Path (Join-Path $v4 'Mods')) { return (Join-Path $v4 'Mods') }
   if (Test-Path (Join-Path $win64 'Mods')) { return (Join-Path $win64 'Mods') }
@@ -38,17 +38,41 @@ if ($Uninstall) {
   return
 }
 
-# 1. UE4SS
-if (-not (Get-ModsRoot)) {
+# 1. UE4SS (4.0.0 or newer, always in Win64\ue4ss)
+function Assert-UE4SSVersion {
+  $tooOld = 'The DCT ModKit needs UE4SS 4.0.0 or newer. Remove the old UE4SS first, then run this again with -UE4SSZip. Nothing was changed.'
+  if (-not (Test-Path (Join-Path $v4Root 'Mods'))) {
+    if (Test-Path (Join-Path $win64 'UE4SS.dll')) { throw "UE4SS 3.x is installed in '$win64'. $tooOld" }
+    return
+  }
+  # UE4SS writes its version into the first lines of its log. No log: not started yet.
+  $log = Join-Path $v4Root 'UE4SS.log'
+  if (-not (Test-Path $log)) { return }
+  $found = Get-Content $log -TotalCount 10 | Select-String 'UE4SS - v(\d+\.\d+\.\d+)' | Select-Object -First 1
+  if ($found) {
+    $version = $found.Matches[0].Groups[1].Value
+    if ([version]$version -lt [version]'4.0.0') { throw "UE4SS $version is installed in '$v4Root'. $tooOld" }
+  }
+}
+
+$v4Root = Join-Path $win64 'ue4ss'
+Assert-UE4SSVersion
+$modsRoot = Join-Path $v4Root 'Mods'
+if (-not (Test-Path $modsRoot)) {
   if (-not $UE4SSZip) {
     throw "UE4SS is not installed. Download UE4SS v4.0.0+ (github.com/UE4SS-RE/RE-UE4SS/releases) and pass the zip with -UE4SSZip."
   }
   if (-not (Test-Path $UE4SSZip)) { throw "Zip not found: $UE4SSZip" }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $UE4SSZip).ProviderPath)
+  try { $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }) } finally { $zip.Dispose() }
+  if ($names -notcontains 'ue4ss/UE4SS.dll') {
+    throw "'$UE4SSZip' is not a UE4SS 4.0.0+ download (ue4ss/UE4SS.dll is missing in it). Nothing was changed."
+  }
   Write-Host "Extracting UE4SS to $win64 ..."
   Expand-Archive -Path $UE4SSZip -DestinationPath $win64 -Force
-  if (-not (Get-ModsRoot)) { throw 'UE4SS was extracted, but no Mods folder was found. Check the zip layout.' }
+  if (-not (Test-Path $modsRoot)) { throw 'UE4SS was extracted, but no Mods folder was found. Check the zip layout.' }
 }
-$modsRoot = Get-ModsRoot
 Write-Host "UE4SS mods folder: $modsRoot"
 
 # 2. ModKit itself (always replaced, it holds no user data)

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `install.ps1` refuses UE4SS older than 4.0.0 and wrong UE4SS downloads before it changes anything
+- README: all `mod.json` fields, how the load order is decided, and what runs without permission for code patches
+
 ## v0.2.1 – 2026-12-12
 
 - Fixed: sometimes no mods were loaded at game start, without any message. The ModKit listed folders through `cmd.exe`
