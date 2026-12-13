@@ -1,0 +1,14 @@
+{
+  // A new part is a copy of "base" with its own name, price and values.
+  // Never change the id later: saves refer to it.
+  "parts": [
+    {
+      "id": "ram_512",
+      "base": "ram_256",
+      "name": "512 GB DDR5 ECC",
+      "description": "RAM: 512 GB, 24 W.",
+      "price": 4500,
+      "set": { "RamGB": 512, "PowerWatts": 24 }
+    }
+  ]
+}

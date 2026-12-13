@@ -10,6 +10,7 @@ The game's encrypted content packages are **not** touched.
 
 - **Data mods without code:** change prices, delivery times, interest rates, staff behaviour, failure rates and
   1,000+ other values with a JSON file.
+- **New hardware parts without code:** add e.g. a 512 GB RAM module with a JSON file.
 - **Lua mods:** react to game events, hook game functions, add key binds and timers, read per-mod config files.
 - **Code patches (experimental):** change hard-coded rules in memory. Off until the player approves the mod.
 - **Mod management:** load order, dependencies with version checks, per-mod multiplayer policy, hot reload of
@@ -19,7 +20,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.2.1.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.3.0.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -50,6 +51,8 @@ DataCenter Tycoon/
       main.lua              # optional: code
       config.json           # optional: settings for players
       tweaks/*.json         # optional: value changes without code
+      parts/*.json          # optional: new hardware parts without code
+      patches/*.json        # optional: code patches (experimental)
 ```
 
 ### mod.json
@@ -114,6 +117,41 @@ property name and current value.
   so `mul`/`add` never stack up.
 - `//` comments and trailing commas are allowed.
 
+### New hardware parts: parts/*.json
+
+A new part is a copy of an existing one with its own name, price and values. Needs `"min_modkit": "0.3.0"`.
+
+```json
+{
+  "parts": [
+    {
+      "id": "ram_512",
+      "base": "ram_256",
+      "name": "512 GB DDR5 ECC",
+      "description": "RAM: 512 GB, 24 W.",
+      "price": 4500,
+      "set": { "RamGB": 512, "PowerWatts": 24 }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Required. Unique: small letters, digits and `_`, with the same prefix as `base` (e.g. `ram_`). Never change it after a release, because saves refer to it |
+| `base` | Required. The part to copy, e.g. `ram_256`. The file names `DA_Part_<base>` are in `DCTMods/_dump/assets.json` (Ctrl+F8) |
+| `name` | Required. Name in the game |
+| `description`, `short_name` | Optional texts. Without `description`, the name is used |
+| `price` | Optional whole number. Default: the price of `base` |
+| `set` | Optional values: `RamGB`, `RamNeedGB`, `PowerWatts`, `PsuCapacityWatts`, `PsuEfficiency`, `CpuMultiplier`, `TokensPerSecond`, `HashRate`, `MaxGpus`, `StorageTokens`, `RebuildSeconds`, `FaultTolerance`, `FailWeight`, `Tier`. The others stay as in `base` |
+
+- The part looks like its base: same 3D model and icon.
+- **Saves:** placed parts are stored in the save. In our test with RAM, a save that was loaded without the mod got the
+  base part (256 GB) instead. Still tell players to back up their saves.
+- Parts are created at game start, so changes to `parts/*.json` need a restart. Ctrl+F9 shows the state of every part.
+- Tweaks with a fitting target or wildcard also change the build price (`Cost`) of new parts.
+- Tested with RAM in single player. Other part types and co-op are untested. Parts ignore `multiplayer`, so everyone in the session should use the same mod version.
+
 ### Code mods: main.lua
 
 Every mod gets its own `DCT` object. Errors in one mod are logged and never stop the others.
@@ -134,7 +172,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.on(event, fn)`, `DCT.emit(event, ...)` | Events (see below), including your own |
 | `DCT.on_spawn(class, fn)` | Called for every new object of the class |
 | `DCT.hook(function_path, pre, post)` | Hook a reflected game function |
-| `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread; return `true` from `fn` to stop |
+| `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread, repeated or once. Return `true` from `fn` to stop `every` |
 | `DCT.key(key, {modifiers}, fn)` | Key binds |
 | `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the game |
 | `DCT.settings(class)`, `DCT.object(path)` | Settings default object / an asset |
@@ -248,13 +286,14 @@ Values the game reads only once when a save is loaded take effect on the next lo
 - **ExampleHello** (enabled): shows events, spawn hooks, a key bind (Ctrl+F6) and config.
 - **ExampleTweaks** (disabled): cheaper server racks and GPUs, half late-payment interest, faster freight.
   Enable it by removing `-ExampleTweaks` from `load_order.txt`.
+- **ExampleParts** (disabled): adds a 512 GB RAM module. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ModKitSelfTest** (disabled): developer test for `DCT.hook` and `all:` targets; Ctrl+F5 prints a report.
 
 ## Limitations
 
-- No new 3D models, textures or buildables as new assets. The game's paks are encrypted and signed, and this
+- No new 3D models or textures, and no new buildables except hardware parts. The game's paks are encrypted and signed, and this
   project deliberately does not work around that protection.
-- Lua code is loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for code, restart the game or use
+- Lua code is loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for parts, restart the game. For code, restart the game or use
   UE4SS' own "restart all mods" feature.
 - Game updates may rename properties. Missing paths are logged and skipped; they do not crash the game.
 - Code patches can stop matching after a game update. They are then skipped and the reason is logged.

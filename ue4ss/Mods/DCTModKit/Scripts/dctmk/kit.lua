@@ -5,6 +5,7 @@ local ue = require("dctmk.ue")
 local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
 local patches = require("dctmk.patches")
+local parts = require("dctmk.parts")
 local api = require("dctmk.api")
 
 local kit = {
@@ -149,6 +150,17 @@ local function load_patches(m)
   end
 end
 
+-- Data: parts/*.json (new hardware parts). Only read at game start.
+local function load_parts(m)
+  local dir = util.join(m.dir, "parts")
+  for _, f in ipairs(util.list_dir(dir, "file")) do
+    if f:lower():match("%.json$") then
+      local ok, e = pcall(parts.load_file, m.id, util.join(dir, f), json)
+      if not ok then util.err("[%s] %s: %s", m.id, f, tostring(e)) end
+    end
+  end
+end
+
 local function load_mod(m)
   local reason = check_requirements(m)
   if reason then m.state = "failed"; m.error = reason; return end
@@ -179,6 +191,7 @@ local function load_mod(m)
     end
   end
   load_patches(m)
+  load_parts(m)
   m.state = "loaded"
 end
 
@@ -241,6 +254,9 @@ tweaks.filter = function(entry) return mod_allowed(entry.mod) end
 
 function kit.reapply(reason)
   kit.reapply_pending = false
+  -- New parts are copies of untouched originals, so tweaks have to be off while they are made.
+  tweaks.revert()
+  util.try("new parts", parts.ensure)
   local s = tweaks.reapply()
   util.log("tweaks (%s): %d applied, %d failed, %d waiting for content, %d skipped (no authority)",
     reason, s.applied, s.failed, s.pending, s.skipped)
@@ -252,7 +268,27 @@ end
 function kit.request_reapply()
   if kit.reapply_pending then return end
   kit.reapply_pending = true
-  ue.delay(200, function() ue.in_game_thread(function() kit.reapply("lua") end) end)
+  ue.delay(200, function() kit.reapply("lua") end)
+end
+
+-- New parts must exist before a save is loaded, so they are created in the main menu.
+local PART_TRIES = 120
+function kit.wait_for_parts()
+  if not parts.waiting() then return end
+  local tries = 0
+  ue.loop(1000, function()
+    tries = tries + 1
+    -- A player controller shows that the engine is up and the menu is open.
+    if tries >= 2 and ue.find_first("PlayerController") then
+      local ok, ready = util.try("loading the hardware catalog", parts.load_catalog)
+      if ok and ready then kit.reapply("new parts") end
+    end
+    if not parts.waiting() then return true end
+    if tries >= PART_TRIES then
+      util.err("new parts were not added: the game's hardware catalog was not found")
+      return true
+    end
+  end)
 end
 
 -- Hot reload of data (tweaks/*.json + config). Lua code needs a game restart
@@ -286,6 +322,7 @@ function kit.status_text()
     lines[#lines + 1] = string.format("  %-24s %-8s %s%s", id, m.version, m.state, m.error and (" - " .. m.error) or "")
   end
   for _, l in ipairs(patches.status_lines()) do lines[#lines + 1] = l end
+  for _, l in ipairs(parts.status_lines()) do lines[#lines + 1] = l end
   return table.concat(lines, "\n")
 end
 
@@ -314,14 +351,14 @@ function kit.wire_game()
   ue.notify_on_new("DCTGameState", function(gs)
     -- Give the game a moment to finish loading the save.
     ue.delay(1000, function()
-      ue.in_game_thread(function()
-        if not ue.is_valid(gs) then return end
-        kit.reapply("game ready")
-        emit_map_loaded(ue.world())
-        events.emit("game_ready", gs)
-      end)
+      if not ue.is_valid(gs) then return end
+      kit.reapply("game ready")
+      emit_map_loaded(ue.world())
+      events.emit("game_ready", gs)
     end)
   end)
+
+  kit.wait_for_parts()
 end
 
 return kit

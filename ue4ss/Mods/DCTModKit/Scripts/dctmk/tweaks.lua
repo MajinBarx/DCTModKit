@@ -139,14 +139,12 @@ local function hook_spawns(class_name)
   ue.notify_on_new(class_name, function(obj)
     -- Defaults are filled in after construction; wait a moment.
     ue.delay(100, function()
-      ue.in_game_thread(function()
-        if not ue.is_valid(obj) then return end
-        for _, entry in ipairs(tweaks.entries) do
-          if entry.kind == "all" and ue.normalize_class(entry.name) == short then
-            apply_ops(entry, obj)
-          end
+      if not ue.is_valid(obj) then return end
+      for _, entry in ipairs(tweaks.entries) do
+        if entry.kind == "all" and ue.normalize_class(entry.name) == short then
+          apply_ops(entry, obj)
         end
-      end)
+      end
     end)
   end)
 end

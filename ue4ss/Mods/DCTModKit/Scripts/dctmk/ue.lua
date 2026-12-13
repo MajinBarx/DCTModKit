@@ -109,8 +109,13 @@ end
 -- Converts a Lua value so it can be written over `current`.
 function ue.from_lua(current, value)
   local t = ue.utype(current)
-  if t == "FName" and type(value) == "string" then return call("FName", value) end
-  if t == "FText" and type(value) == "string" then return call("FText", value) end
+  -- UE4SS does not check what is written to a name or text: a wrong type crashes the game.
+  -- FName and FText are callable objects, not functions, so call() can't be used for them.
+  if t == "FName" or t == "FText" then
+    if type(value) == "string" then return t == "FName" and FName(value) or FText(value) end
+    if ue.utype(value) ~= t then error("the value must be a text", 0) end
+    return value
+  end
   if (t == "UObject" or t:match("^[UA]")) and type(value) == "string" then
     local o = ue.find_object(value)
     if not o then error("object not found: " .. value, 0) end
@@ -215,13 +220,52 @@ function ue.on_map_loaded(fn)
   return false
 end
 
-function ue.loop(ms, fn) return call("LoopAsync", ms, fn) end
-function ue.delay(ms, fn) return call("ExecuteWithDelay", ms, fn) end
-
 function ue.in_game_thread(fn)
   if type(_G.ExecuteInGameThread) == "function" then return ExecuteInGameThread(fn) end
   return fn()
 end
+
+-- Timers run fn on the game thread. UE4SS' ExecuteWithDelay and LoopAsync use a second thread
+-- that shares the Lua state with the game thread, so many timers at once can break both.
+function ue.delay(ms, fn)
+  ms = math.floor(ms + 0.5)
+  if type(_G.ExecuteInGameThreadWithDelay) == "function" then ExecuteInGameThreadWithDelay(ms, fn)
+  else call("ExecuteWithDelay", ms, function() ue.in_game_thread(fn) end) end
+end
+
+-- fn returns true to stop.
+function ue.loop(ms, fn)
+  ms = math.floor(ms + 0.5)
+  local handle, stopped = nil, false
+  local function run()
+    if stopped then return end
+    if fn() == true then
+      stopped = true
+      if handle then CancelDelayedAction(handle) end
+    end
+  end
+  if type(_G.LoopInGameThreadWithDelay) == "function" then
+    handle = LoopInGameThreadWithDelay(ms, run)
+  else
+    call("LoopAsync", ms, function()
+      if not stopped then ue.in_game_thread(run) end
+      return stopped
+    end)
+  end
+end
+
+-- Creating and loading objects (game thread only) --------------------------------
+
+function ue.construct(class, outer, name, flags, template)
+  if ue.find_object(ue.full_name(outer):match("^%S+%s+(.+)$") .. "." .. name) then
+    error("object " .. name .. " already exists", 0) -- the engine would stop the game
+  end
+  local obj = StaticConstructObject(class, outer, FName(name), flags, 0, false, false, template)
+  if not ue.is_valid(obj) then error("could not create " .. name, 0) end
+  return obj
+end
+
+function ue.load_asset(path) return call("LoadAsset", path) end
 
 -- key = "F8", mods = {"CONTROL", "SHIFT"}
 function ue.bind_key(key, mods, fn)

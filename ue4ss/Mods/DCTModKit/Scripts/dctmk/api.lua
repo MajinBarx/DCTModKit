@@ -6,7 +6,7 @@ local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.2.1" }
+local api = { VERSION = "0.3.0" }
 
 function api.create(mod, kit)
   local id = mod.id
@@ -50,23 +50,17 @@ function api.create(mod, kit)
   -- Timers --------------------------------------------------------------------
   -- fn returns true to stop. Runs on the game thread.
   function DCT.every(ms, fn)
-    return ue.loop(ms, function()
-      local stop = false
-      ue.in_game_thread(function()
-        local ok, r = pcall(fn)
-        if not ok then util.err("[%s] timer: %s", id, tostring(r)); stop = true
-        else stop = r == true end
-      end)
-      return stop
+    ue.loop(ms, function()
+      local ok, r = pcall(fn)
+      if not ok then util.err("[%s] timer: %s", id, tostring(r)); return true end
+      return r == true
     end)
   end
 
   function DCT.after(ms, fn)
-    return ue.delay(ms, function()
-      ue.in_game_thread(function()
-        local ok, e = pcall(fn)
-        if not ok then util.err("[%s] delayed call: %s", id, tostring(e)) end
-      end)
+    ue.delay(ms, function()
+      local ok, e = pcall(fn)
+      if not ok then util.err("[%s] delayed call: %s", id, tostring(e)) end
     end)
   end
 

@@ -1,0 +1,9 @@
+{
+  "id": "ExampleParts",
+  "name": "Example: 512 GB RAM",
+  "version": "1.0.0",
+  "description": "Adds a new hardware part, a 512 GB RAM module. Placed parts are stored in your save. Enable it by setting 'enabled' to true in mod.json.",
+  "enabled": false,
+  "min_modkit": "0.3.0",
+  "multiplayer": "host_only"
+}

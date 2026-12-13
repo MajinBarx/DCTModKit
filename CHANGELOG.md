@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 – 2026-12-13
 
+- New hardware parts without code: `parts/*.json` copies an existing part and changes its name, price and values
+- New example mod ExampleParts (disabled): a 512 GB RAM module
+- `DCT.every`, `DCT.after` and the ModKit's own timers run on the game thread only. Before, they used a second thread
+  that shares the Lua state with the game, which is the likely cause of Lua errors while a save loads
+- Fixed: returning `true` from a `DCT.every` function did not stop the timer
+- Fixed: tweaks and `DCT.set` crashed the game when they changed a text such as `DisplayName`
 - `install.ps1` refuses UE4SS older than 4.0.0 and wrong UE4SS downloads before it changes anything
 - README: all `mod.json` fields, how the load order is decided, and what runs without permission for code patches
 
