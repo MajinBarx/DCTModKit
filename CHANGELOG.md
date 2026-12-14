@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (v0.6.0)
+
+- New (experimental): `DCT.ui` builds menus in the look of the game, with sections, switches, steppers and buttons. Only one
+  menu of all mods can be open at a time. Guide: [docs/ui.md](docs/ui.md)
+- New example mod ExampleMenu (disabled)
+
 ## Unreleased (v0.5.2)
 
 - Fixed: when loading the mods took longer than 200 ms, the ModKit applied tweaks and code patches while it was still loading.

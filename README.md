@@ -187,9 +187,15 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
 | `DCT.dll(file)` | Loads a DLL from the mod's `dll` folder, see [DLL mods](#dll-mods-dlldll-experimental) |
+| `DCT.ui.menu`, `text`, `box`, `style` | Menus in the look of the game, see [In-game UI](docs/ui.md) |
 | `DCT.export(t)`, `DCT.import(id)`, `DCT.is_loaded(id)` | Cooperation between mods |
 | `DCT.json.decode/encode`, `DCT.json.array(t)` | JSON; `array` marks a table as a list so it is written as `[]` even when empty |
 | `require("module")` | Looks for `module.lua` in the mod's own folder first |
+
+#### In-game UI (experimental)
+
+`DCT.ui` builds menus in the look of the game, with the game's own colours and font. Needs `"min_modkit": "0.6.0"`.
+The guide is in [docs/ui.md](docs/ui.md), and ExampleMenu shows a small menu. Not tested in game yet.
 
 #### Settings for players
 

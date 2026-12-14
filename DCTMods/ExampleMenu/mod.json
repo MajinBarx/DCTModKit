@@ -1,0 +1,9 @@
+{
+  "id": "ExampleMenu",
+  "name": "Example: in-game menu",
+  "version": "1.0.0",
+  "description": "Shows how to build a menu in the look of the game with DCT.ui. Opens with the Home key and changes nothing in the game. Enable it by setting 'enabled' to true in mod.json.",
+  "enabled": false,
+  "min_modkit": "0.6.0",
+  "multiplayer": "any"
+}
