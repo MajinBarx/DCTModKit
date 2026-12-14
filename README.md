@@ -92,7 +92,8 @@ Only `mod.json` itself is required. All fields are optional, but set at least `i
 load later than its place in `load_order.txt` or in the launcher suggests.
 
 `multiplayer`: with `host_only` (default) tweaks only apply in single player and for the host of a co-op
-session. With `any` they also apply on clients, e.g. for purely visual or local mods.
+session. With `any` they also apply for players who join, e.g. for visual mods and build rules. Code patches follow the same setting. Lua code, parts
+and DLLs run on every PC that has the mod. How to make a mod work in co-op: [docs/coop.md](docs/coop.md).
 
 ### Data mods: tweaks/*.json
 
@@ -182,7 +183,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.value(v)` | FString/FName/FText → Lua string |
 | `DCT.game_state()`, `DCT.player()`, `DCT.world()` | Game state, the player at this PC, and the current world. `nil` if there is none, e.g. in the main menu. Ask again after a load instead of keeping them |
 | `DCT.deliveries()` | Supply orders on their way (see Deliveries below) |
-| `DCT.has_authority()` | `true` in single player and for the host |
+| `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
 | `DCT.dll(file)` | Loads a DLL from the mod's `dll` folder, see [DLL mods](#dll-mods-dlldll-experimental) |
@@ -383,8 +384,8 @@ Values the game reads only once when a save is loaded take effect on the next lo
   UE4SS' own "restart all mods" feature.
 - Game updates may rename properties. Missing paths are logged and skipped; they do not crash the game.
 - Code patches can stop matching after a game update. They are then skipped and the reason is logged.
-- Code patches and DLL mods are untested in co-op.
-- Online co-op: only use value-changing mods when everyone in the session agrees.
+- Co-op: the ModKit does not compare or share the mods of the players. Tweaks, parts, code patches, DLL mods and `DCT.ui` are untested in
+  co-op. Only use mods that change the game when everyone in the session agrees, and use the same versions. See [docs/coop.md](docs/coop.md).
 
 ## Requirements
 
