@@ -1,23 +1,9 @@
 -- DLLs of mods: dll/*.dll, loaded by native/dctmk_native.dll when main.lua calls DCT.dll().
---
--- A DLL stays off until DCTMods/dll_mods.txt has the line "ModId@checksum". The checksum covers
--- all DLLs of the mod, so a changed DLL needs a new permission.
--- This is a safeguard, not a sandbox: main.lua itself can do anything a program can do.
+-- They run without asking the player, like the Lua code of a mod. The helper wants the checksum from
+-- dll_hash in dll_load, so the files can't change in between.
 local util = require("dctmk.util")
 
 local dlls = { mods = {} }  -- mod id -> { [file] = state }
-
-local APPROVAL_FILE = "dll_mods.txt"
-
--- A mod may have several lines, for example one per version. Upper case in the checksum is fine.
-local function approved(mods_dir, id, sum)
-  local src = (util.read_file(util.join(mods_dir, APPROVAL_FILE)) or ""):gsub("^\239\187\191", "")
-  for line in src:gmatch("[^\r\n]+") do
-    local line_id, line_sum = util.trim((line:gsub("#.*", ""))):match("^([^@]+)@(%x+)$")
-    if line_id == id and line_sum:lower() == sum then return true end
-  end
-  return false
-end
 
 -- Returns the answer, or nil and the reason.
 local function native(...)
@@ -32,7 +18,7 @@ local function to_hex(s) return (s:gsub(".", function(c) return string.format("%
 local function from_hex(s) return (s:gsub("%x%x", function(h) return string.char(tonumber(h, 16)) end)) end
 
 -- Loads <mod>/dll/<file>. Returns an object with call(), or nil and the reason.
-function dlls.load(mod, mods_dir, file)
+function dlls.load(mod, file)
   if type(file) ~= "string" or not file:lower():match("^[%w_%-%.]+%.dll$") then
     error("DCT.dll needs the name of a file in the mod's dll folder, e.g. \"MyMod.dll\"", 3)
   end
@@ -50,11 +36,6 @@ function dlls.load(mod, mods_dir, file)
 
   local sum, e = native("dll_hash", dir)
   if sum then
-    if not approved(mods_dir, mod.id, sum) then
-      util.warn("[%s] wants to run its own program code (dll/%s). It stays off until you add this line to DCTMods/%s and restart the game: %s",
-        mod.id, file, APPROVAL_FILE, mod.id .. "@" .. sum)
-      return fail("not approved", "not approved")
-    end
     sum, e = native("dll_load", dir, file, sum)
   end
   if not sum then

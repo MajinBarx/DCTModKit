@@ -9,7 +9,7 @@ local dlls = require("dctmk.dlls")
 local ui = require("dctmk.ui")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.5.3" }
+local api = { VERSION = "0.5.4" }
 
 function api.create(mod, kit)
   local id = mod.id
@@ -124,7 +124,7 @@ function api.create(mod, kit)
 
   -- DLLs ------------------------------------------------------------------------
   -- local lib, reason = DCT.dll("MyMod.dll"); lib.call("function_name", "text")
-  function DCT.dll(file) return dlls.load(mod, kit.mods_dir, file) end
+  function DCT.dll(file) return dlls.load(mod, file) end
 
   -- In-game UI ------------------------------------------------------------------
   -- DCT.ui.menu{ title, build }, text, box, style. Guide: docs/ui.md

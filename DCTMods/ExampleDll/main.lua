@@ -1,7 +1,7 @@
 -- Calls two functions of dll/ExampleDll.dll. Build it first: src/build.ps1
 local lib, reason = DCT.dll("ExampleDll.dll")
 if not lib then
-  -- Not allowed yet, missing or broken. The log already says why, so the mod just goes on without it.
+  -- Missing or broken. The log already says why, so the mod just goes on without it.
   DCT.log("running without the DLL: %s", reason)
   return
 end

@@ -13,8 +13,7 @@ The game's encrypted content packages are **not** touched.
 - **New hardware parts without code:** add e.g. a 512 GB RAM module with a JSON file.
 - **Lua mods:** react to game events, hook game functions, add key binds and timers, read per-mod config files.
 - **Code patches (experimental):** change hard-coded rules in memory. Off until the player approves the mod.
-- **DLL mods (experimental):** call functions in your own DLL, written in C++ or another compiled language. Off until the
-  player approves exactly this DLL.
+- **DLL mods (experimental):** call functions in your own DLL, written in C++ or another compiled language.
 - **Mod management:** load order, dependencies with version checks, per-mod multiplayer policy, hot reload of
   data mods, and a dump of every tweakable value in the game.
 
@@ -307,7 +306,7 @@ and load it from `main.lua`:
 ```lua
 local lib, reason = DCT.dll("MyMod.dll")
 if not lib then
-  DCT.log("running without the DLL: %s", reason)   -- not approved yet, missing or broken
+  DCT.log("running without the DLL: %s", reason)   -- missing or broken
   return
 end
 DCT.log("%s", lib.call("greet", "datacenter"))
@@ -325,7 +324,8 @@ extern "C" __declspec(dllexport) const char* greet(const char* text) {
 }
 ```
 
-- `DCT.dll(file)` returns an object, or `nil` and the reason. Always handle `nil`: the DLL is off until the player approves it.
+- `DCT.dll(file)` returns an object, or `nil` and the reason. Always handle `nil`: the DLL can be missing or blocked by an
+  antivirus tool, and ModKit 0.5.0 to 0.5.3 need a permission of the player.
 - `lib.call(name, text)` returns the text, or `nil` if the function returned `nullptr`. If the call failed, the second result
   is the reason. Use `DCT.json.encode` and `DCT.json.decode` for more than one value.
 - Text is UTF-8 without zero bytes, and an answer can be up to 16 MB long. The ModKit copies the answer at once, so a static
@@ -345,16 +345,11 @@ extern "C" __declspec(dllexport) const char* greet(const char* text) {
 ExampleDll contains the C++ source, a build script and the Lua side. Run `src\build.ps1` in its folder first (Visual Studio 2022
 C++ Build Tools), then set `"enabled": true` in its `mod.json`.
 
-**Players:** DLLs of mods are off by default. If a mod wants to use one, the UE4SS log shows a line like
-`MyMod@3f5a…` (the mod id and a checksum with 64 characters). To allow it, add the whole line to `DCTMods/dll_mods.txt`
-and restart the game. The permission is only valid for exactly these files. After an update with a changed DLL, the log
-shows a new line. A mod can have several lines, one per version. To withdraw a permission, delete the line and restart. Removing
-a mod does not delete its line.
+**Players:** DLLs of mods run without a question when the mod is on (since v0.5.4). The UE4SS log and Ctrl+F9 show which DLLs are
+loaded. To keep a DLL off, disable its mod in `load_order.txt`. `DCTMods/dll_mods.txt` from older versions is no longer used.
 
-Only allow DLLs from people you trust. A DLL can do everything a program on your PC can do, and the ModKit does not check
-what is inside. The checksum only covers the `.dll` files in the mod's `dll` folder. If an approved DLL loads other files, nobody
-notices. The permission is a safeguard against surprises, not a sandbox: the Lua code of a mod runs without it and is not
-restricted either. Some antivirus tools may flag unsigned DLLs.
+Only install mods with DLLs from people you trust. A DLL can do everything a program on your PC can do, and the ModKit does not
+check what is inside. The Lua code of a mod is not restricted either. Some antivirus tools may flag unsigned DLLs.
 
 **Publishing:** the [community mod list](https://github.com/MajinBarx/DCT-Mods) of the DCT Launcher does not accept mods with DLLs.
 Publish the source code of your DLL, so that others can check it.
