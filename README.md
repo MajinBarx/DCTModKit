@@ -22,7 +22,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.5.0.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.5.1.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -177,11 +177,11 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.hook(function_path, pre, post)` | Hook a reflected game function |
 | `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread, repeated or once. Return `true` from `fn` to stop `every` |
 | `DCT.key(key, {modifiers}, fn)` | Key binds |
-| `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the game |
+| `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the current world. Objects without a world, such as assets, are included |
 | `DCT.settings(class)`, `DCT.object(path)` | Settings default object / an asset |
 | `DCT.get(obj, path)`, `DCT.set(obj, path, value)` | Read / write properties |
 | `DCT.value(v)` | FString/FName/FText → Lua string |
-| `DCT.game_state()`, `DCT.player()`, `DCT.world()` | Central game objects |
+| `DCT.game_state()`, `DCT.player()`, `DCT.world()` | Game state, the player at this PC, and the current world. `nil` if there is none, e.g. in the main menu. Ask again after a load instead of keeping them |
 | `DCT.deliveries()` | Supply orders on their way (see Deliveries below) |
 | `DCT.has_authority()` | `true` in single player and for the host |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |

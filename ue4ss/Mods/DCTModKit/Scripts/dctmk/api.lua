@@ -8,7 +8,7 @@ local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.5.0" }
+local api = { VERSION = "0.5.1" }
 
 function api.create(mod, kit)
   local id = mod.id
@@ -81,8 +81,8 @@ function api.create(mod, kit)
   end
 
   -- Game objects --------------------------------------------------------------
-  DCT.find = ue.find_first          -- DCT.find("DCTGameState")
-  DCT.find_all = ue.find_all        -- DCT.find_all("DCTServerRack")
+  DCT.find = ue.find_current        -- DCT.find("DCTGameState")
+  DCT.find_all = ue.find_all_current -- DCT.find_all("DCTServerRack")
   DCT.settings = ue.cdo             -- DCT.settings("DCTMarketSettings")
   DCT.object = ue.find_object       -- DCT.object("/Game/DCT/Data/DA_Build_Ups.DA_Build_Ups")
   DCT.get = ue.get_path             -- DCT.get(obj, "Some.Path")
@@ -90,8 +90,8 @@ function api.create(mod, kit)
   DCT.value = ue.to_lua             -- FString/FName/FText -> Lua string
   DCT.world = ue.world
   DCT.has_authority = ue.has_authority
-  function DCT.game_state() return ue.find_first("DCTGameState") end
-  function DCT.player() return ue.find_first("DCTPlayerController") end
+  function DCT.game_state() return ue.find_current("DCTGameState") end
+  DCT.player = ue.local_player
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.

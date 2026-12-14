@@ -175,15 +175,53 @@ end
 
 -- World / network -------------------------------------------------------------
 
+local function world_of(obj)
+  local ok, w = pcall(function() return obj:GetWorld() end)
+  if ok and ue.is_valid(w) then return w end
+  return nil
+end
+
+-- The world the player is in. After a load, objects of the world before stay in memory for up to
+-- a minute and can be found first. The engine keeps the world of the game window up to date.
 function ue.world()
-  for _, cls in ipairs({ "DCTGameState", "PlayerController" }) do
+  for _, cls in ipairs({ "GameViewportClient", "DCTGameState", "PlayerController" }) do
     local o = ue.find_first(cls)
-    if o then
-      local ok, w = pcall(function() return o:GetWorld() end)
-      if ok and ue.is_valid(w) then return w end
-    end
+    local w = o and world_of(o)
+    if w then return w end
   end
   return nil
+end
+
+-- Like find_all, without objects that belong to another world. Objects without a world, such as
+-- assets, are kept.
+function ue.find_all_current(name)
+  local list = ue.find_all(name)
+  local world = #list > 0 and ue.world()
+  if not world then return list end
+  local current, out = world:GetAddress(), {}
+  for _, o in ipairs(list) do
+    local w = world_of(o)
+    if not w or w:GetAddress() == current then out[#out + 1] = o end
+  end
+  return out
+end
+
+function ue.find_current(name)
+  local o = ue.find_first(name)
+  if not o then return nil end
+  local w, world = world_of(o), ue.world()
+  if not w or not world or w:GetAddress() == world:GetAddress() then return o end
+  return ue.find_all_current(name)[1]
+end
+
+-- The controller of the player at this PC. The host of a co-op session has one for every player.
+function ue.local_player()
+  local list = ue.find_all_current("DCTPlayerController")
+  for _, pc in ipairs(list) do
+    local ok, is_local = pcall(function() return pc:IsLocalPlayerController() end)
+    if ok and is_local == true then return pc end
+  end
+  return list[1]
 end
 
 -- True in single player and for the host of a co-op session.
