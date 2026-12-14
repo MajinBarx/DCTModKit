@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v0.5.3)
+## v0.5.3 – 2026-12-14
 
 - New (experimental): `DCT.ui` builds menus in the look of the game, with sections, switches, steppers and buttons. Only one
   menu of all mods can be open at a time. Guide: [docs/ui.md](docs/ui.md)

@@ -22,7 +22,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.5.2.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.5.3.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -377,6 +377,7 @@ Values the game reads only once when a save is loaded take effect on the next lo
   Enable it by removing `-ExampleTweaks` from `load_order.txt`.
 - **ExampleParts** (disabled): adds a 512 GB RAM module. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ExampleDll** (disabled): calls C++ functions in its own DLL. Comes as source code, see [DLL mods](#dll-mods-dlldll-experimental).
+- **ExampleMenu** (disabled): a small menu in the look of the game, opens with Home. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ModKitSelfTest** (disabled): developer test for `DCT.hook` and `all:` targets; Ctrl+F5 prints a report.
 
 ## Limitations
