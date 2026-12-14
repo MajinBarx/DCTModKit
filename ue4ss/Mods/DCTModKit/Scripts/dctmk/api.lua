@@ -8,7 +8,7 @@ local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.5.1" }
+local api = { VERSION = "0.5.2" }
 
 function api.create(mod, kit)
   local id = mod.id

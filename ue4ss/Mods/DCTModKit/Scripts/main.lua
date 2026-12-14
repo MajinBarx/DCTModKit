@@ -33,6 +33,7 @@ local mods_dir = os.getenv("DCT_MODS_DIR") or util.join(game_root, "DCTMods")
 
 util.log("DCT ModKit %s starting, mods folder: %s", api.VERSION, mods_dir)
 
+ue.hold()
 util.try("code patches", patches.init, util.join(script_dir, "native"), mods_dir)
 util.try("loading mods", kit.load_all, mods_dir)
 util.try("wiring game events", kit.wire_game)
@@ -59,3 +60,4 @@ bind("F9", function()
 end)
 
 util.log("ready")
+ue.release() -- last line: from here on the game thread uses this Lua state too

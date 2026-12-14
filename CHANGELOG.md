@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (v0.5.2)
+
+- Fixed: when loading the mods took longer than 200 ms, the ModKit applied tweaks and code patches while it was still loading.
+  Code patches then failed with "cannot write request.txt". `DCT.after`, `DCT.every` and all other timers now start when all
+  mods are loaded
+- Fixed: when the native helper gave no answer, the patches of a file that were already applied stayed active. They are undone now
+
 ## v0.5.1 – 2026-12-14
 
 - Fixed: after loading another save, `DCT.game_state()`, `DCT.player()`, `DCT.world()`, `DCT.find` and `DCT.has_authority()` could

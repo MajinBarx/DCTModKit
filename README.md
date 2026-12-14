@@ -175,7 +175,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.on(event, fn)`, `DCT.emit(event, ...)` | Events (see below), including your own |
 | `DCT.on_spawn(class, fn)` | Called for every new object of the class |
 | `DCT.hook(function_path, pre, post)` | Hook a reflected game function |
-| `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread, repeated or once. Return `true` from `fn` to stop `every` |
+| `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread, repeated or once. Return `true` from `fn` to stop `every`. They start when all mods are loaded |
 | `DCT.key(key, {modifiers}, fn)` | Key binds |
 | `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the current world. Destroyed objects are left out, objects without a world, such as assets, are included |
 | `DCT.settings(class)`, `DCT.object(path)` | Settings default object / an asset |

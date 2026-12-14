@@ -132,7 +132,7 @@ local function revert(group)
   if #lines == 0 then return true end
   local all = true
   for _, r in ipairs(call(lines)) do
-    if r.ok then
+    if r.ok or r.message == "not active" then
       for _, it in ipairs(group.items) do if it.id == r.id then it.active = false end end
     else
       all = false
@@ -144,12 +144,19 @@ end
 
 local function apply(group)
   for _, it in ipairs(group.items) do
-    local r = call({ table.concat({ "apply", it.id, tostring(it.offset), it.find, it.expect, it.replace }, "\t") })[1]
+    -- Counts as active from here on: if the helper gives no answer, the patch may still be in.
+    it.active = true
+    local called, r = pcall(call, { table.concat({ "apply", it.id, tostring(it.offset), it.find, it.expect, it.replace }, "\t") })
+    r = called and r[1] or { ok = false, message = tostring(r) }
     if not r.ok then
-      revert(group)
+      local undone, e
+      for _ = 1, 3 do
+        undone, e = pcall(revert, group)
+        if undone then break end
+      end
+      if not undone then util.err("code patches of [%s] %s could not be undone: %s", group.mod, group.file, tostring(e)) end
       error(it.name .. ": " .. r.message, 0)
     end
-    it.active = true
     util.log("code patch [%s] %s: %s", group.mod, it.name, r.message)
   end
 end

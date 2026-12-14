@@ -279,7 +279,27 @@ function ue.on_map_loaded(fn)
   return false
 end
 
+-- UE4SS runs main.lua on its own thread. Until that is done nothing may run on the game thread:
+-- both would use the same Lua state and the same request.txt of the native helper at once.
+local held = nil
+
+function ue.hold() held = held or {} end
+
+-- Starts everything that was asked for since ue.hold(), in the same order.
+function ue.release()
+  local list = held
+  held = nil
+  for _, start in ipairs(list or {}) do util.try("starting a timer", start) end
+end
+
+local function later(start)
+  if not held then return false end
+  held[#held + 1] = start
+  return true
+end
+
 function ue.in_game_thread(fn)
+  if later(function() ue.in_game_thread(fn) end) then return end
   if type(_G.ExecuteInGameThread) == "function" then return ExecuteInGameThread(fn) end
   return fn()
 end
@@ -287,6 +307,7 @@ end
 -- Timers run fn on the game thread. UE4SS' ExecuteWithDelay and LoopAsync use a second thread
 -- that shares the Lua state with the game thread, so many timers at once can break both.
 function ue.delay(ms, fn)
+  if later(function() ue.delay(ms, fn) end) then return end
   ms = math.floor(ms + 0.5)
   if type(_G.ExecuteInGameThreadWithDelay) == "function" then ExecuteInGameThreadWithDelay(ms, fn)
   else call("ExecuteWithDelay", ms, function() ue.in_game_thread(fn) end) end
@@ -294,6 +315,7 @@ end
 
 -- fn returns true to stop.
 function ue.loop(ms, fn)
+  if later(function() ue.loop(ms, fn) end) then return end
   ms = math.floor(ms + 0.5)
   local handle, stopped = nil, false
   local function run()
