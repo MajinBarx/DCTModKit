@@ -1,0 +1,9 @@
+{
+  "id": "ExampleDll",
+  "name": "Example: own DLL",
+  "version": "1.0.0",
+  "description": "Shows how a mod calls functions in its own DLL. Build the DLL with src/build.ps1, then set 'enabled' to true in mod.json.",
+  "enabled": false,
+  "min_modkit": "0.5.0",
+  "multiplayer": "any"
+}

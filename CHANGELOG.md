@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0 – not released yet
+
+- New (experimental): mods can bring their own DLLs in `dll/` and call their functions with `DCT.dll("MyMod.dll")`
+- DLLs of mods are off until the player adds a line with the mod id and a checksum to `DCTMods/dll_mods.txt`. The line is in the
+  log. A changed DLL needs a new permission
+- Ctrl+F9 also shows the DLLs of all mods
+- New example mod ExampleDll (disabled): C++ source, build script and the Lua side
+
 ## v0.4.0 – 2026-12-13
 
 - New events `delivery_ordered` and `delivery_arrived`: mods can react when a supply order is placed and when it arrives

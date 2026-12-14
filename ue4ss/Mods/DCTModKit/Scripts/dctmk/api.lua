@@ -5,9 +5,10 @@ local ue = require("dctmk.ue")
 local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
 local deliveries = require("dctmk.deliveries")
+local dlls = require("dctmk.dlls")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.4.0" }
+local api = { VERSION = "0.5.0" }
 
 function api.create(mod, kit)
   local id = mod.id
@@ -119,6 +120,10 @@ function api.create(mod, kit)
   function DCT.save_config(cfg)
     return util.write_file(util.join(mod.dir, "config.json"), json.encode(cfg, true))
   end
+
+  -- DLLs ------------------------------------------------------------------------
+  -- local lib, reason = DCT.dll("MyMod.dll"); lib.call("function_name", "text")
+  function DCT.dll(file) return dlls.load(mod, kit.mods_dir, file) end
 
   -- Other mods ------------------------------------------------------------------
   -- Mods may publish a table for others: DCT.export({ ... }); DCT.import("OtherMod")

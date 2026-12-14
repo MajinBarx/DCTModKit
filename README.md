@@ -13,6 +13,8 @@ The game's encrypted content packages are **not** touched.
 - **New hardware parts without code:** add e.g. a 512 GB RAM module with a JSON file.
 - **Lua mods:** react to game events, hook game functions, add key binds and timers, read per-mod config files.
 - **Code patches (experimental):** change hard-coded rules in memory. Off until the player approves the mod.
+- **DLL mods (experimental):** call functions in your own DLL, written in C++ or another compiled language. Off until the
+  player approves exactly this DLL.
 - **Mod management:** load order, dependencies with version checks, per-mod multiplayer policy, hot reload of
   data mods, and a dump of every tweakable value in the game.
 
@@ -20,7 +22,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.4.0.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.5.0.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -53,6 +55,7 @@ DataCenter Tycoon/
       tweaks/*.json         # optional: value changes without code
       parts/*.json          # optional: new hardware parts without code
       patches/*.json        # optional: code patches (experimental)
+      dll/*.dll             # optional: your own DLLs (experimental)
 ```
 
 ### mod.json
@@ -183,6 +186,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.has_authority()` | `true` in single player and for the host |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
+| `DCT.dll(file)` | Loads a DLL from the mod's `dll` folder, see [DLL mods](#dll-mods-dlldll-experimental) |
 | `DCT.export(t)`, `DCT.import(id)`, `DCT.is_loaded(id)` | Cooperation between mods |
 | `DCT.json.decode/encode`, `DCT.json.array(t)` | JSON; `array` marks a table as a list so it is written as `[]` even when empty |
 | `require("module")` | Looks for `module.lua` in the mod's own folder first |
@@ -286,8 +290,64 @@ mod, add `-ModId` to `load_order.txt`.
 
 `dctmk_native.dll` is not signed and changes code of a running program, so some antivirus tools may flag it.
 It is loaded at every game start to read the mod folders. It only changes game code for mods you approved.
-If it is missing or blocked, the ModKit reads the folders with `cmd.exe` and code patches stay off.
+If it is missing or blocked, the ModKit reads the folders with `cmd.exe`, and code patches and DLLs of mods stay off.
 The helper DLL is built from [`native/`](native) with `native/build.ps1` (Visual Studio 2022 C++ Build Tools).
+
+### DLL mods: dll/*.dll (experimental)
+
+For things Lua can't do or is too slow for. Needs `"min_modkit": "0.5.0"`. Put your DLL into the `dll` folder of your mod
+and load it from `main.lua`:
+
+```lua
+local lib, reason = DCT.dll("MyMod.dll")
+if not lib then
+  DCT.log("running without the DLL: %s", reason)   -- not approved yet, missing or broken
+  return
+end
+DCT.log("%s", lib.call("greet", "datacenter"))
+```
+
+A function that Lua may call takes one text and returns one text:
+
+```cpp
+#include <string>
+
+extern "C" __declspec(dllexport) const char* greet(const char* text) {
+  static std::string out;
+  out = std::string("Hello ") + text;
+  return out.c_str();
+}
+```
+
+- `DCT.dll(file)` returns an object, or `nil` and the reason. Always handle `nil`: the DLL is off until the player approves it.
+- `lib.call(name, text)` returns the text, or `nil` if the function returned `nullptr`. If the call failed, the second result
+  is the reason. Use `DCT.json.encode` and `DCT.json.decode` for more than one value.
+- Text is UTF-8 without zero bytes, and an answer can be up to 16 MB long. The ModKit copies the answer at once, so a static
+  string is fine. The argument is only valid during the call.
+- One call takes about 2 ms, because the ModKit exchanges the text through a file. Don't call a function every frame. Let it do
+  a big piece of work at once.
+- Calls run on the thread that runs your Lua code, so the game waits until the function returns. Use your own thread for long
+  work, and never touch game objects from that thread.
+- Build for **64-bit** and link the C++ runtime statically (`/MT`), or the DLL may not load on other PCs. DLLs it needs must be in
+  the same `dll` folder or part of Windows. File names may only contain English letters, digits, `_`, `-` and `.`.
+- C++ exceptions are caught and reported as the reason. A crash in your DLL, such as a bad pointer, crashes the game.
+- A DLL stays loaded until the game closes. Close the game before you replace it. Ctrl+F7 does not reload it.
+- `multiplayer` has no effect on DLLs. Check `DCT.has_authority()` yourself.
+
+ExampleDll contains the C++ source, a build script and the Lua side. Run `src\build.ps1` in its folder first (Visual Studio 2022
+C++ Build Tools), then set `"enabled": true` in its `mod.json`.
+
+**Players:** DLLs of mods are off by default. If a mod wants to use one, the UE4SS log shows a line like
+`MyMod@3f5a…` (the mod id and a checksum with 64 characters). To allow it, add the whole line to `DCTMods/dll_mods.txt`
+and restart the game. The permission is only valid for exactly these files. After an update with a changed DLL, the log
+shows a new line. To withdraw it, delete the line and restart.
+
+Only allow DLLs from people you trust. A DLL can do everything a program on your PC can do, and the ModKit does not check
+what is inside. The permission is a safeguard against surprises, not a sandbox: the Lua code of a mod runs without it and is not
+restricted either. Some antivirus tools may flag unsigned DLLs.
+
+**Publishing:** the [community mod list](https://github.com/MajinBarx/DCT-Mods) of the DCT Launcher does not accept mods with DLLs.
+Publish the source code of your DLL, so that others can check it.
 
 ### What can be changed (excerpt from the dump)
 
@@ -306,17 +366,18 @@ Values the game reads only once when a save is loaded take effect on the next lo
 - **ExampleTweaks** (disabled): cheaper server racks and GPUs, half late-payment interest, faster freight.
   Enable it by removing `-ExampleTweaks` from `load_order.txt`.
 - **ExampleParts** (disabled): adds a 512 GB RAM module. Enable it by setting `"enabled": true` in its `mod.json`.
+- **ExampleDll** (disabled): calls C++ functions in its own DLL. Comes as source code, see [DLL mods](#dll-mods-dlldll-experimental).
 - **ModKitSelfTest** (disabled): developer test for `DCT.hook` and `all:` targets; Ctrl+F5 prints a report.
 
 ## Limitations
 
 - No new 3D models or textures, and no new buildables except hardware parts. The game's paks are encrypted and signed, and this
   project deliberately does not work around that protection.
-- Lua code is loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for parts, restart the game. For code, restart the game or use
+- Lua code and DLLs are loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for parts, restart the game. For code, restart the game or use
   UE4SS' own "restart all mods" feature.
 - Game updates may rename properties. Missing paths are logged and skipped; they do not crash the game.
 - Code patches can stop matching after a game update. They are then skipped and the reason is logged.
-- Code patches are untested in co-op.
+- Code patches and DLL mods are untested in co-op.
 - Online co-op: only use value-changing mods when everyone in the session agrees.
 
 ## Requirements

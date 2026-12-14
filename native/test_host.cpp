@@ -43,6 +43,22 @@ int main(int argc, char** argv) {
   const std::string find = "B8 44 33 ?? 11 35 88 77 66 55";
   std::string r;
 
+  // DLLs of mods.
+  const std::string d = dir + "dll_test";
+  r = call("dll_hash\t" + d + "\n"); check("dll_hash", has(r, "\tok\t") && r.size() == d.size() + 4 + 64 + 1, r);
+  const std::string hash = r.size() > 65 ? r.substr(r.size() - 65, 64) : "";
+  r = call("dll_call\t" + d + "\tTestMod.dll\techo\t6869\n"); check("dll_call before loading", has(r, "not loaded"), r);
+  r = call("dll_load\t" + d + "\tTestMod.dll\t" + std::string(64, '0') + "\n"); check("dll_load wrong checksum", has(r, "does not match") && !GetModuleHandleA("TestMod.dll"), r);
+  r = call("dll_load\t" + d + "\t..\\TestMod.dll\t" + hash + "\n"); check("dll_load outside the folder", has(r, "bad path"), r);
+  r = call("dll_load\t" + d + "\tTestMod.dll\t" + hash + "\n"); check("dll_load", has(r, "\tok\t"), r);
+  r = call("dll_load\t" + d + "\tTestMod.dll\t" + hash + "\n"); check("dll_load again", has(r, "\tok\t"), r);
+  r = call("dll_call\t" + d + "\tTestMod.dll\techo\t68090ac3bc\n"); check("dll_call text", has(r, "\tok\ts68090ac3bc\n"), r);
+  r = call("dll_call\t" + d + "\tTestMod.dll\techo\t\n"); check("dll_call empty text", has(r, "\tok\ts\n"), r);
+  r = call("dll_call\t" + d + "\tTestMod.dll\tnothing\t\n"); check("dll_call NULL", has(r, "\tok\tn\n"), r);
+  r = call("dll_call\t" + d + "\tTestMod.dll\tfails\t\n"); check("dll_call exception", has(r, "threw an exception: on purpose"), r);
+  r = call("dll_call\t" + d + "\tTestMod.dll\tmissing\t\n"); check("dll_call missing function", has(r, "no function 'missing'"), r);
+  r = call("dll_hash\t" + dir + "no_such_folder\n"); check("dll_hash missing folder", has(r, "no DLL found"), r);
+
   // Folders. The test folder has a name with an umlaut and one outside the Windows code page.
   std::string t = dir + "list_test";
   std::wstring w(t.begin(), t.end());

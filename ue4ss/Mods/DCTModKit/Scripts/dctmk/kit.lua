@@ -7,6 +7,7 @@ local tweaks = require("dctmk.tweaks")
 local patches = require("dctmk.patches")
 local parts = require("dctmk.parts")
 local deliveries = require("dctmk.deliveries")
+local dlls = require("dctmk.dlls")
 local api = require("dctmk.api")
 
 local kit = {
@@ -323,6 +324,7 @@ function kit.status_text()
     lines[#lines + 1] = string.format("  %-24s %-8s %s%s", id, m.version, m.state, m.error and (" - " .. m.error) or "")
   end
   for _, l in ipairs(patches.status_lines()) do lines[#lines + 1] = l end
+  for _, l in ipairs(dlls.status_lines()) do lines[#lines + 1] = l end
   for _, l in ipairs(parts.status_lines()) do lines[#lines + 1] = l end
   return table.concat(lines, "\n")
 end

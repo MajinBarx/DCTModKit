@@ -1,4 +1,4 @@
-// DCT ModKit native helper: lists folders, and reversible in-memory code patches.
+// DCT ModKit native helper: lists folders, reversible in-memory code patches, and DLLs of mods.
 //
 // Loaded from Lua with package.loadlib(path, "dctmk_run"). It does not use the
 // Lua API: Lua writes native/request.txt, calls dctmk_run, reads native/result.txt.
@@ -12,12 +12,17 @@
 //   selftest                       (patches a private test page, not the game)
 //   list    <dir|file> <path>      (names separated by "/"; "?name" = unusable for Lua)
 //   mkdir   <path>
+//   dll_hash <folder>              (checksum over all *.dll directly in the folder)
+//   dll_load <folder> <file> <checksum>   (refused if the checksum is another one)
+//   dll_call <folder> <file> <function> <argument as hex>   (result: "s" + text as hex, or "n" for NULL)
 // Byte fields are hex ("84 C0 74"); <find> may contain ?? wildcards.
 // Result, one line per command:  <id> TAB ok|error TAB <message>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <tlhelp32.h>
+#include <bcrypt.h>
+#include <algorithm>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -342,6 +347,157 @@ std::string do_mkdir(const std::string& path) {
   return fmt("Windows error %lu", GetLastError());
 }
 
+// DLLs of mods -------------------------------------------------------------------
+
+constexpr size_t kMaxDllText = 16 * 1024 * 1024;  // longest text a mod function may return
+
+struct ModDll { std::wstring path; HMODULE module; };
+std::vector<ModDll> g_dlls;  // stay loaded until the game ends
+
+// Files stay open for reading only, so nobody can change them between check and loading.
+struct OpenFiles {
+  std::vector<HANDLE> h;
+  ~OpenFiles() { for (HANDLE x : h) CloseHandle(x); }
+};
+struct Sha256 {
+  BCRYPT_HASH_HANDLE h = nullptr;
+  bool ok = BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &h, nullptr, 0, nullptr, 0, 0) >= 0;
+  ~Sha256() { if (h) BCryptDestroyHash(h); }
+  void add(const void* p, size_t n) {
+    ok = ok && BCryptHashData(h, static_cast<PUCHAR>(const_cast<void*>(p)), static_cast<ULONG>(n), 0) >= 0;
+  }
+};
+
+std::string to_hex(const void* data, size_t n) {
+  static const char d[] = "0123456789abcdef";
+  auto* p = static_cast<const uint8_t*>(data);
+  std::string s;
+  s.reserve(n * 2);
+  for (size_t i = 0; i < n; ++i) { s += d[p[i] >> 4]; s += d[p[i] & 15]; }
+  return s;
+}
+
+bool from_hex(const std::string& s, std::string& out) {
+  if (s.size() % 2) return false;
+  for (size_t i = 0; i < s.size(); i += 2) {
+    int h = hexval(s[i]), l = hexval(s[i + 1]);
+    if (h < 0 || l < 0) return false;
+    out += static_cast<char>(h * 16 + l);
+  }
+  return true;
+}
+
+// SHA-256 over all *.dll in the folder, sorted by lower-case name:
+// name in lower case, LF, size in bytes, LF, content.
+std::string hash_dlls(const std::wstring& dir, OpenFiles& files, std::string& hash) {
+  std::vector<std::string> names;
+  WIN32_FIND_DATAW d;
+  HANDLE f = FindFirstFileW((dir + L"\\*").c_str(), &d);
+  if (f != INVALID_HANDLE_VALUE) {
+    do {
+      if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+      std::string n;
+      bool ascii = true;
+      for (const wchar_t* c = d.cFileName; *c; ++c) {
+        if (*c > 126) ascii = false;
+        n += static_cast<char>(*c >= L'A' && *c <= L'Z' ? *c + 32 : *c);
+      }
+      if (n.size() < 5 || n.compare(n.size() - 4, 4, ".dll") != 0) continue;
+      if (!ascii) { FindClose(f); return "use only English letters and digits in the names of DLLs"; }
+      names.push_back(n);
+    } while (FindNextFileW(f, &d));
+    FindClose(f);
+  }
+  if (names.empty()) return "no DLL found";
+  std::sort(names.begin(), names.end());
+
+  Sha256 sha;
+  for (auto& n : names) {
+    HANDLE h = CreateFileW((dir + L"\\" + std::wstring(n.begin(), n.end())).c_str(), GENERIC_READ,
+                           FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    // A DLL that is already loaded can only be opened if deleting is shared too.
+    if (h == INVALID_HANDLE_VALUE)
+      h = CreateFileW((dir + L"\\" + std::wstring(n.begin(), n.end())).c_str(), GENERIC_READ,
+                      FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return n + " can't be read" + fmt(" (Windows error %lu)", GetLastError());
+    files.h.push_back(h);
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(h, &size)) return n + " can't be read";
+    std::string head = n + "\n" + std::to_string(size.QuadPart) + "\n";
+    sha.add(head.data(), head.size());
+    std::vector<uint8_t> buf(1 << 16);
+    long long total = 0;
+    DWORD got = 0;
+    BOOL read;
+    while ((read = ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr)) && got) {
+      sha.add(buf.data(), got);
+      total += got;
+    }
+    if (!read || total != size.QuadPart) return n + " can't be read completely";
+  }
+  uint8_t out[32];
+  if (!sha.ok || BCryptFinishHash(sha.h, out, sizeof out, 0) < 0) return "Windows could not compute the checksum";
+  hash = to_hex(out, sizeof out);
+  return "";
+}
+
+std::string dll_path(const std::string& folder, const std::string& file, std::wstring& dir, std::wstring& path) {
+  dir = widen(folder);
+  if (dir.empty() || file.empty() || file.find_first_of("\\/:") != std::string::npos) return "bad path";
+  path = dir + L"\\" + widen(file);
+  return "";
+}
+
+HMODULE loaded_dll(const std::wstring& path) {
+  for (auto& d : g_dlls) if (!_wcsicmp(d.path.c_str(), path.c_str())) return d.module;
+  return nullptr;
+}
+
+std::string do_dll_load(const std::vector<std::string>& a) {
+  std::wstring dir, path;
+  std::string hash, e = dll_path(a[1], a[2], dir, path);
+  if (!e.empty()) return e;
+  OpenFiles files;
+  e = hash_dlls(dir, files, hash);
+  if (!e.empty()) return e;
+  if (hash != a[3]) return "the checksum does not match, the DLL was changed";
+  if (loaded_dll(path)) return "";
+  // Other DLLs are only looked for in the mod's folder and in Windows itself.
+  HMODULE m = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!m) {
+    DWORD err = GetLastError();
+    if (err == ERROR_BAD_EXE_FORMAT) return "not a 64-bit DLL";
+    if (err == ERROR_MOD_NOT_FOUND) return "the DLL or another DLL it needs is missing (link the C++ runtime with /MT)";
+    return fmt("Windows error %lu", err);
+  }
+  g_dlls.push_back({path, m});
+  return "";
+}
+
+std::string do_dll_call(const std::vector<std::string>& a, std::string& msg) {
+  std::wstring dir, path;
+  std::string arg, e = dll_path(a[1], a[2], dir, path);
+  if (!e.empty()) return e;
+  HMODULE m = loaded_dll(path);
+  if (!m) return "the DLL is not loaded";
+  if (!from_hex(a[4], arg)) return "bad argument";
+  auto fn = reinterpret_cast<const char* (*)(const char*)>(GetProcAddress(m, a[3].c_str()));
+  if (!fn) return "the DLL has no function '" + a[3] + "'";
+  const char* r;
+  try { r = fn(arg.c_str()); }
+  catch (const std::exception& x) {
+    std::string what = x.what();
+    for (auto& c : what) if (static_cast<unsigned char>(c) < 32) c = ' ';
+    return "'" + a[3] + "' threw an exception: " + what;
+  }
+  catch (...) { return "'" + a[3] + "' threw an exception"; }
+  if (!r) { msg = "n"; return ""; }
+  size_t n = strnlen(r, kMaxDllText + 1);
+  if (n > kMaxDllText) return "'" + a[3] + "' returned more than 16 MB";
+  msg = "s" + to_hex(r, n);
+  return "";
+}
+
 std::wstring own_dir() {
   wchar_t buf[2048];
   DWORD n = GetModuleFileNameW(g_self, buf, 2048);
@@ -398,6 +554,13 @@ void run() {
     } else if (a[0] == "mkdir" && a.size() == 2) {
       id = "mkdir";
       e = do_mkdir(a[1]);
+    } else if (a[0] == "dll_hash" && a.size() == 2) {
+      OpenFiles files;
+      e = hash_dlls(widen(a[1]), files, msg);
+    } else if (a[0] == "dll_load" && a.size() == 4) {
+      e = do_dll_load(a);
+    } else if (a[0] == "dll_call" && a.size() == 5) {
+      e = do_dll_call(a, msg);
     } else if (a[0] == "selftest") {
       e = do_selftest(msg);
     } else {

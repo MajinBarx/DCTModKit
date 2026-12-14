@@ -6,3 +6,5 @@ DCTMods/*/config.json
 dist/
 native/build/
 ue4ss/Mods/DCTModKit/Scripts/native/*.txt
+# Built by DCTMods/ExampleDll/src/build.ps1
+DCTMods/ExampleDll/dll/

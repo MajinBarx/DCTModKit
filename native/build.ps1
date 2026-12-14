@@ -12,7 +12,8 @@ $cmd = @"
 @echo off
 call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 cd /d "$out"
-cl /nologo /std:c++17 /O2 /W4 /EHsc /MT /LD ..\dctmk_native.cpp /link /Brepro /OUT:dctmk_native.dll || exit /b 1
+cl /nologo /std:c++17 /O2 /W4 /EHsc /MT /LD ..\dctmk_native.cpp bcrypt.lib /link /Brepro /OUT:dctmk_native.dll || exit /b 1
+mkdir dll_test 2>nul & cl /nologo /std:c++17 /O2 /W4 /EHsc /MT /LD ..\test_mod.cpp /link /OUT:dll_test\TestMod.dll || exit /b 1
 cl /nologo /std:c++17 /O2 /W3 /EHsc /MT ..\test_host.cpp /Fe:test_host.exe || exit /b 1
 .\test_host.exe "$out\dctmk_native.dll" || exit /b 1
 "@
