@@ -192,23 +192,26 @@ function ue.world()
   return nil
 end
 
-local function says(obj, method, ...)
-  local args = { ... }
-  local ok, r = pcall(function() return obj[method](obj, table.unpack(args)) end)
-  return ok and r == true
+local KSL = "/Script/Engine.Default__KismetSystemLibrary"
+
+-- Destroyed objects stay in memory for up to a minute, and UE4SS' own IsValid() still accepts them.
+-- It also hides the engine function of the same name, so that one is called by its path.
+-- (IsActorBeingDestroyed() is no help: it is false again once the actor is gone, seen in game.)
+local function is_alive(obj)
+  local ksl, engine_valid = ue.find_object(KSL), ue.find_object("/Script/Engine.KismetSystemLibrary:IsValid")
+  if not ksl or not engine_valid then return true end
+  local ok, alive = pcall(function() return engine_valid(ksl, obj) end)
+  return not ok or alive ~= false
 end
 
 -- world: address of the current world, or nil if there is none.
--- Destroyed actors stay in memory for up to a minute, and UE4SS' IsValid() still accepts them.
 local function is_current(obj, world)
+  if not is_alive(obj) then return false end
   local w = world_of(obj)
-  if w and world and w:GetAddress() ~= world then return false end
-  if says(obj, "IsA", "/Script/Engine.Actor") then
-    -- An actor without a world is left over from a world that is gone.
-    return w ~= nil and not says(obj, "IsActorBeingDestroyed")
-  end
-  if says(obj, "IsA", "/Script/Engine.ActorComponent") then return not says(obj, "IsBeingDestroyed") end
-  return true
+  if w then return not world or w:GetAddress() == world end
+  -- Assets have no world. An actor without one is left over from a world that is gone.
+  local ok, actor = pcall(function() return obj:IsA("/Script/Engine.Actor") end)
+  return not (ok and actor == true)
 end
 
 -- Like find_all, without destroyed objects and objects that belong to another world.
@@ -246,7 +249,7 @@ end
 function ue.has_authority()
   local world = ue.world()
   if not world then return true end
-  local ksl = ue.find_object("/Script/Engine.Default__KismetSystemLibrary")
+  local ksl = ue.find_object(KSL)
   if not ksl then return true end
   local ok, server = pcall(function() return ksl:IsServer(world) end)
   if not ok then return true end
