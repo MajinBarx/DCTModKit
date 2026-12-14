@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.5.1 – not released yet
+## v0.5.1 – 2026-12-14
 
 - Fixed: after loading another save, `DCT.game_state()`, `DCT.player()`, `DCT.world()`, `DCT.find` and `DCT.has_authority()` could
   use objects of the world before for up to a minute, and `DCT.find_all` returned them too. All now only use the current world
