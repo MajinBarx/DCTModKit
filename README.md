@@ -324,7 +324,7 @@ extern "C" __declspec(dllexport) const char* greet(const char* text) {
   is the reason. Use `DCT.json.encode` and `DCT.json.decode` for more than one value.
 - Text is UTF-8 without zero bytes, and an answer can be up to 16 MB long. The ModKit copies the answer at once, so a static
   string is fine. The argument is only valid during the call.
-- One call takes about 2 ms, because the ModKit exchanges the text through a file. Don't call a function every frame. Let it do
+- One call takes several milliseconds (about 7 ms in our test), because the ModKit exchanges the text through a file. Don't call a function every frame. Let it do
   a big piece of work at once.
 - Calls run on the thread that runs your Lua code, so the game waits until the function returns. Use your own thread for long
   work, and never touch game objects from that thread.
@@ -332,6 +332,7 @@ extern "C" __declspec(dllexport) const char* greet(const char* text) {
   the same `dll` folder or part of Windows. File names may only contain English letters, digits, `_`, `-` and `.`.
 - Folders inside `dll` are not allowed.
 - Catch C++ exceptions inside your function. The ModKit tries to catch the rest, but that is only a safety net. A crash in your DLL, such as a bad pointer, crashes the game.
+- Tested in game in single player with ExampleDll. Co-op is untested.
 - A DLL stays loaded until the game closes. Close the game before you replace it. Ctrl+F7 does not reload it.
 - `multiplayer` has no effect on DLLs. Check `DCT.has_authority()` yourself.
 

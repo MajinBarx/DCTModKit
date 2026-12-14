@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.5.0 – not released yet
+## v0.5.0 – 2026-12-14
 
 - New (experimental): mods can bring their own DLLs in `dll/` and call their functions with `DCT.dll("MyMod.dll")`
 - DLLs of mods are off until the player adds a line with the mod id and a checksum to `DCTMods/dll_mods.txt`. The line is in the
