@@ -175,8 +175,6 @@ end
 
 -- World / network -------------------------------------------------------------
 
-local KSL = "/Script/Engine.Default__KismetSystemLibrary"
-
 local function world_of(obj)
   local ok, w = pcall(function() return obj:GetWorld() end)
   if ok and ue.is_valid(w) then return w end
@@ -194,22 +192,23 @@ function ue.world()
   return nil
 end
 
--- False for objects the game has destroyed. They stay in memory for up to a minute, and UE4SS'
--- IsValid() still accepts them.
-local function is_alive(obj, ksl)
-  if not ksl then return true end
-  local ok, alive = pcall(function() return ksl:IsValid(obj) end)
-  return not ok or alive ~= false
+local function says(obj, method, ...)
+  local args = { ... }
+  local ok, r = pcall(function() return obj[method](obj, table.unpack(args)) end)
+  return ok and r == true
 end
 
 -- world: address of the current world, or nil if there is none.
-local function is_current(obj, world, ksl)
-  if not is_alive(obj, ksl) then return false end
+-- Destroyed actors stay in memory for up to a minute, and UE4SS' IsValid() still accepts them.
+local function is_current(obj, world)
   local w = world_of(obj)
-  if w then return not world or w:GetAddress() == world end
-  -- Assets have no world. An actor without one is left over from a world that is gone.
-  local ok, actor = pcall(function() return obj:IsA("/Script/Engine.Actor") end)
-  return not (ok and actor == true)
+  if w and world and w:GetAddress() ~= world then return false end
+  if says(obj, "IsA", "/Script/Engine.Actor") then
+    -- An actor without a world is left over from a world that is gone.
+    return w ~= nil and not says(obj, "IsActorBeingDestroyed")
+  end
+  if says(obj, "IsA", "/Script/Engine.ActorComponent") then return not says(obj, "IsBeingDestroyed") end
+  return true
 end
 
 -- Like find_all, without destroyed objects and objects that belong to another world.
@@ -217,10 +216,10 @@ end
 function ue.find_all_current(name)
   local list, out = ue.find_all(name), {}
   if #list == 0 then return out end
-  local world, ksl = ue.world(), ue.find_object(KSL)
+  local world = ue.world()
   local address = world and world:GetAddress()
   for _, o in ipairs(list) do
-    if is_current(o, address, ksl) then out[#out + 1] = o end
+    if is_current(o, address) then out[#out + 1] = o end
   end
   return out
 end
@@ -229,7 +228,7 @@ function ue.find_current(name)
   local o = ue.find_first(name)
   if not o then return nil end
   local world = ue.world()
-  if is_current(o, world and world:GetAddress(), ue.find_object(KSL)) then return o end
+  if is_current(o, world and world:GetAddress()) then return o end
   return ue.find_all_current(name)[1]
 end
 
@@ -247,7 +246,7 @@ end
 function ue.has_authority()
   local world = ue.world()
   if not world then return true end
-  local ksl = ue.find_object(KSL)
+  local ksl = ue.find_object("/Script/Engine.Default__KismetSystemLibrary")
   if not ksl then return true end
   local ok, server = pcall(function() return ksl:IsServer(world) end)
   if not ok then return true end
