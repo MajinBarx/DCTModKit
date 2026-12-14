@@ -7,8 +7,8 @@ so set `"min_modkit": "0.5.3"` in your `mod.json`. Values are from game build 27
 |---|---|
 | Own widgets, rounded boxes, the game's font ([prompt of Outdoor Area](https://github.com/MajinBarx/DCT-OutdoorArea/blob/main/OutdoorArea/hint.lua)) | **Works in game** |
 | Colours and sizes of the game's style | **Read from the running game** (value dump) |
-| `DCT.ui.menu`: window, buttons, switches, mouse and Esc | Tested **offline only**, against a mock of the UI |
-| Reading the colours per kind of panel and button | Structure known, reading them from Lua is **not tested in game** |
+| `DCT.ui.menu`: window, buttons, switches, mouse and Esc | **Works in game**, also after loading another save. Co-op is not tested |
+| Reading the colours per kind of panel and button | **Works in game** (9 kinds of panels, 8 of buttons) |
 
 ## Quick start
 
@@ -93,9 +93,8 @@ local asset = DCT.object("/Game/DCT/UI/DA_DCT_UIStyle.DA_DCT_UIStyle")
 - **Colours are linear, not sRGB.** `#0A84FF` is `{ R = 0.003, G = 0.231, B = 1 }`. Per channel, with `s` from 0 to 1:
   `s <= 0.04045 and s / 12.92 or ((s + 0.055) / 1.055) ^ 2.4`. Forgetting this gives washed-out, far too bright colours.
 - Box and spacing sizes match pixels on a 1920 x 1080 screenshot: the key cap of the game's prompt is 26 pixels high.
-- Whether the font sizes can be used for `Font.Size` as they are is **still open**: UMG uses points, and 17 points are about
-  23 pixels. If your text is too big, set `DCT.ui.font_scale = 0.75`. The surest way is to copy the size of a text of the game
-  (section 3). ExampleMenu writes that size to the log.
+- The font sizes can be used for `Font.Size` as they are: the game's own prompt uses size 15, the same as `SmallSize`.
+  `DCT.ui.font_scale` makes all text of your mod larger or smaller.
 - Two maps hold the colours per kind: `Panels` (`Fill`, `Outline`, `OutlineWidth`) and `Buttons` (`Fill`, `FillHovered`,
   `FillPressed`, `Outline`, `OutlineHovered`, `Text`). The keys are numbers:
 
