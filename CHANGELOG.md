@@ -4,6 +4,7 @@
 
 - Fixed: after loading another save, `DCT.game_state()`, `DCT.player()`, `DCT.world()`, `DCT.find` and `DCT.has_authority()` could
   use objects of the world before for up to a minute, and `DCT.find_all` returned them too. All now only use the current world
+- Fixed: `DCT.find` and `DCT.find_all` returned objects that the game had already destroyed, until the engine cleaned them up
 - `DCT.player()` returns the player at this PC. Before, the host of a co-op session could get another player (untested in co-op)
 
 ## v0.5.0 – 2026-12-14

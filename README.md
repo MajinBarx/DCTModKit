@@ -177,7 +177,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.hook(function_path, pre, post)` | Hook a reflected game function |
 | `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread, repeated or once. Return `true` from `fn` to stop `every` |
 | `DCT.key(key, {modifiers}, fn)` | Key binds |
-| `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the current world. Objects without a world, such as assets, are included |
+| `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the current world. Destroyed objects are left out, objects without a world, such as assets, are included |
 | `DCT.settings(class)`, `DCT.object(path)` | Settings default object / an asset |
 | `DCT.get(obj, path)`, `DCT.set(obj, path, value)` | Read / write properties |
 | `DCT.value(v)` | FString/FName/FText → Lua string |
