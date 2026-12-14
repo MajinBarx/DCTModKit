@@ -330,7 +330,8 @@ extern "C" __declspec(dllexport) const char* greet(const char* text) {
   work, and never touch game objects from that thread.
 - Build for **64-bit** and link the C++ runtime statically (`/MT`), or the DLL may not load on other PCs. DLLs it needs must be in
   the same `dll` folder or part of Windows. File names may only contain English letters, digits, `_`, `-` and `.`.
-- C++ exceptions are caught and reported as the reason. A crash in your DLL, such as a bad pointer, crashes the game.
+- Folders inside `dll` are not allowed.
+- Catch C++ exceptions inside your function. The ModKit tries to catch the rest, but that is only a safety net. A crash in your DLL, such as a bad pointer, crashes the game.
 - A DLL stays loaded until the game closes. Close the game before you replace it. Ctrl+F7 does not reload it.
 - `multiplayer` has no effect on DLLs. Check `DCT.has_authority()` yourself.
 
@@ -340,10 +341,12 @@ C++ Build Tools), then set `"enabled": true` in its `mod.json`.
 **Players:** DLLs of mods are off by default. If a mod wants to use one, the UE4SS log shows a line like
 `MyMod@3f5a…` (the mod id and a checksum with 64 characters). To allow it, add the whole line to `DCTMods/dll_mods.txt`
 and restart the game. The permission is only valid for exactly these files. After an update with a changed DLL, the log
-shows a new line. To withdraw it, delete the line and restart.
+shows a new line. A mod can have several lines, one per version. To withdraw a permission, delete the line and restart. Removing
+a mod does not delete its line.
 
 Only allow DLLs from people you trust. A DLL can do everything a program on your PC can do, and the ModKit does not check
-what is inside. The permission is a safeguard against surprises, not a sandbox: the Lua code of a mod runs without it and is not
+what is inside. The checksum only covers the `.dll` files in the mod's `dll` folder. If an approved DLL loads other files, nobody
+notices. The permission is a safeguard against surprises, not a sandbox: the Lua code of a mod runs without it and is not
 restricted either. Some antivirus tools may flag unsigned DLLs.
 
 **Publishing:** the [community mod list](https://github.com/MajinBarx/DCT-Mods) of the DCT Launcher does not accept mods with DLLs.

@@ -57,6 +57,14 @@ int main(int argc, char** argv) {
   r = call("dll_call\t" + d + "\tTestMod.dll\tnothing\t\n"); check("dll_call NULL", has(r, "\tok\tn\n"), r);
   r = call("dll_call\t" + d + "\tTestMod.dll\tfails\t\n"); check("dll_call exception", has(r, "threw an exception: on purpose"), r);
   r = call("dll_call\t" + d + "\tTestMod.dll\tmissing\t\n"); check("dll_call missing function", has(r, "no function 'missing'"), r);
+  // Fixed example, also in the notes for other tools: B-Two.DLL = "{}", a.dll = "abc".
+  const std::string v = dir + "hash_test";
+  CreateDirectoryA(v.c_str(), nullptr);
+  RemoveDirectoryA((v + "\\sub").c_str());
+  { std::ofstream(v + "\\B-Two.DLL", std::ios::binary) << "{}"; std::ofstream(v + "\\a.dll", std::ios::binary) << "abc"; std::ofstream(v + "\\c.txt") << "x"; }
+  r = call("dll_hash\t" + v + "\n"); check("dll_hash example", has(r, "\tok\t2ef2ab94da67a059eb8c719963283cffbd3f3e2945a0f8b414ea46a064a4114f\n"), r);
+  CreateDirectoryA((v + "\\sub").c_str(), nullptr);
+  r = call("dll_hash\t" + v + "\n"); check("dll_hash refuses folders", has(r, "not allowed"), r);
   r = call("dll_hash\t" + dir + "no_such_folder\n"); check("dll_hash missing folder", has(r, "no DLL found"), r);
 
   // Folders. The test folder has a name with an umlaut and one outside the Windows code page.

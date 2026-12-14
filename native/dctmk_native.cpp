@@ -395,7 +395,11 @@ std::string hash_dlls(const std::wstring& dir, OpenFiles& files, std::string& ha
   HANDLE f = FindFirstFileW((dir + L"\\*").c_str(), &d);
   if (f != INVALID_HANDLE_VALUE) {
     do {
-      if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+      if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        if (!wcscmp(d.cFileName, L".") || !wcscmp(d.cFileName, L"..")) continue;
+        FindClose(f);  // the checksum would not cover DLLs in there
+        return "folders inside the dll folder are not allowed";
+      }
       std::string n;
       bool ascii = true;
       for (const wchar_t* c = d.cFileName; *c; ++c) {

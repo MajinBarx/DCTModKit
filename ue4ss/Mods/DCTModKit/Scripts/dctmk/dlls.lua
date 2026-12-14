@@ -9,10 +9,12 @@ local dlls = { mods = {} }  -- mod id -> { [file] = state }
 
 local APPROVAL_FILE = "dll_mods.txt"
 
-local function approved(mods_dir, key)
-  local src = util.read_file(util.join(mods_dir, APPROVAL_FILE)) or ""
+-- A mod may have several lines, for example one per version. Upper case in the checksum is fine.
+local function approved(mods_dir, id, sum)
+  local src = (util.read_file(util.join(mods_dir, APPROVAL_FILE)) or ""):gsub("^\239\187\191", "")
   for line in src:gmatch("[^\r\n]+") do
-    if util.trim((line:gsub("#.*", ""))) == key then return true end
+    local line_id, line_sum = util.trim((line:gsub("#.*", ""))):match("^([^@]+)@(%x+)$")
+    if line_id == id and line_sum:lower() == sum then return true end
   end
   return false
 end
@@ -48,10 +50,9 @@ function dlls.load(mod, mods_dir, file)
 
   local sum, e = native("dll_hash", dir)
   if sum then
-    local key = mod.id .. "@" .. sum
-    if not approved(mods_dir, key) then
+    if not approved(mods_dir, mod.id, sum) then
       util.warn("[%s] wants to run its own program code (dll/%s). It stays off until you add this line to DCTMods/%s and restart the game: %s",
-        mod.id, file, APPROVAL_FILE, key)
+        mod.id, file, APPROVAL_FILE, mod.id .. "@" .. sum)
       return fail("not approved", "not approved")
     end
     sum, e = native("dll_load", dir, file, sum)
