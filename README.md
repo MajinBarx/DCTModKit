@@ -194,7 +194,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 
 #### In-game UI (experimental)
 
-`DCT.ui` builds menus in the look of the game, with the game's own colours and font. Needs `"min_modkit": "0.6.0"`.
+`DCT.ui` builds menus in the look of the game, with the game's own colours and font. Needs `"min_modkit": "0.5.3"`.
 The guide is in [docs/ui.md](docs/ui.md), and ExampleMenu shows a small menu. Not tested in game yet.
 
 #### Settings for players

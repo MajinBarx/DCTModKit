@@ -1,7 +1,7 @@
 # In-game UI in the look of DataCenter Tycoon
 
-How to build menus and prompts that look like the game's own, from Lua, without any new assets. Needs DCT ModKit 0.6.0 or newer,
-so set `"min_modkit": "0.6.0"` in your `mod.json`. Values are from game build 27358307 (1.0.1).
+How to build menus and prompts that look like the game's own, from Lua, without any new assets. Needs DCT ModKit 0.5.3 or newer,
+so set `"min_modkit": "0.5.3"` in your `mod.json`. Values are from game build 27358307 (1.0.1).
 
 | What | State |
 |---|---|

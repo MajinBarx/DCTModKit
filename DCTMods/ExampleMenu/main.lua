@@ -30,5 +30,6 @@ end
 
 DCT.key(cfg.key, function()
   if menu:is_open() then menu:close(); return end
-  if menu:open() then pcall(report) end
+  if menu:open() then DCT.log("menu opened"); pcall(report)
+  else DCT.log("menu not opened: no player, or another menu is open") end
 end)
