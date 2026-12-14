@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v0.5.4)
+## v0.5.4 – 2026-12-14
 
 - Changed: DLLs of mods run without a permission of the player. `DCTMods/dll_mods.txt` is no longer used. The log and Ctrl+F9 still
   show which DLLs are loaded. Only install mods with DLLs from people you trust
