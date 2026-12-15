@@ -38,6 +38,7 @@ To remove UE4SS too, delete `dwmapi.dll` and the `ue4ss` folder in `AITycoon\Bin
 
 | Key | Action |
 |---|---|
+| Ctrl+F6 | **Find a value:** search every tweakable value of the running game. Click one to copy it as a line for `tweaks/*.json` |
 | Ctrl+F7 | Reload `tweaks/*.json` and `patches/*.json` of all mods (no restart needed) |
 | Ctrl+F8 | Write every tweakable game value to `DCTMods/_dump/` |
 | Ctrl+F9 | Print the status of all mods to the UE4SS log and test the code patch helper |
@@ -99,8 +100,11 @@ and DLLs run on every PC that has the mod. How to make a mod work in co-op: [doc
 
 ### Data mods: tweaks/*.json
 
-Start by pressing **Ctrl+F8** in game. `DCTMods/_dump/settings.json` and `assets.json` then list every target,
-property name and current value.
+Start by pressing **Ctrl+F6** in game and type a few words, e.g. `freight seconds`. The list shows matching values with
+the value they have now. Click one and a line like
+`{ "target": "settings:DCTSupplySettings", "set": { "FreightDeliverySeconds": 90 } }` is on the clipboard: paste it
+into the `tweaks` list and change the number. **Ctrl+F8** writes all of them to `DCTMods/_dump/settings.json` and
+`assets.json` instead.
 
 ```json
 {
@@ -248,7 +252,8 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 
 #### In-game UI (experimental)
 
-`DCT.ui` builds menus in the look of the game, with the game's own colours and font. Needs `"min_modkit": "0.5.3"`.
+`DCT.ui` builds menus in the look of the game, with the game's own colours and font. Needs `"min_modkit": "0.5.3"`;
+the text field, rows to click and `menu:refresh()` need `"min_modkit": "0.7.0"`.
 The guide is in [docs/ui.md](docs/ui.md), and ExampleMenu shows a small menu. Not tested in co-op yet.
 
 #### Settings for players

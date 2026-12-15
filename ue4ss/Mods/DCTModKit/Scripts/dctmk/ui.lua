@@ -323,22 +323,24 @@ function ui.create(owner)
     if self.field then return end                        -- menu:refresh() keeps the field and its text
     local s = UI.style()
     local edit = new("EditableTextBox", self.tree)
-    optional("text field style", function()
-      local st = edit.WidgetStyle
+    local st = edit.WidgetStyle                             -- each part on its own: an update may rename one
+    optional("text field font", function()
       if valid(s.font) then
         st.TextStyle.Font.FontObject = s.font
         st.TextStyle.Font.TypefaceFontName = FName("Regular")
       end
       st.TextStyle.Font.Size = s.BodySize * UI.font_scale
+    end)
+    optional("text field colours", function()
       st.TextStyle.ColorAndOpacity = ink(s.Text)
       st.ForegroundColor = ink(s.Text)
       st.FocusedForegroundColor = ink(s.Text)
       st.ReadOnlyForegroundColor = ink(s.TextMuted)
-      st.HintTextStyle.Font.FontObject = st.TextStyle.Font.FontObject
-      st.HintTextStyle.Font.Size = s.BodySize * UI.font_scale
-      st.HintTextStyle.ColorAndOpacity = ink(s.TextMuted)
+    end)
+    optional("text field background", function()          -- the rounded box behind it is the background
+      st.BackgroundColor = ink(rgba(0, 0, 0, 0))
       for _, k in ipairs({ "BackgroundImageNormal", "BackgroundImageHovered", "BackgroundImageFocused", "BackgroundImageReadOnly" }) do
-        st[k].TintColor.SpecifiedColor = rgba(0, 0, 0, 0)  -- the rounded box behind it is the background
+        st[k].TintColor.SpecifiedColor = rgba(0, 0, 0, 0)
       end
       st.Padding = pad(0)
     end)
