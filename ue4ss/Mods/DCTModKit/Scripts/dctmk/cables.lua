@@ -1,9 +1,10 @@
 -- Longer cables at marked devices.
 --
--- The game has one maximum cable length. dctmk_native.dll hooks the four places that read it (route planner,
--- the check when a cable is laid, the cable tool's display): there the larger of the game's value and the
--- device's own value is used. A device is marked with the tag DCTMK_MaxCable_<metres> on its input route
--- (the cable that feeds it). Cables can only get longer, never shorter.
+-- The game has one maximum cable length. dctmk_native.dll hooks the five places that read it (route planner,
+-- the check when a cable is laid, the cable tool's display, and the cable in the player's hand while it is
+-- aimed at a socket): there the larger of the game's value and the device's own value is used. A device is
+-- marked with the tag DCTMK_MaxCable_<metres> twice: on its input route (the cable that feeds it) and on the
+-- device itself (AActor Tags, read while a cable in hand is aimed at it). Cables only get longer, never shorter.
 --
 -- The hooks change game code, so they are only switched on for mods the player approved in
 -- DCTMods/code_patches.txt, like code patches.
@@ -65,10 +66,59 @@ local function route_of(target)
   return nil
 end
 
+local function tags_of(obj, field)
+  local ok, t = pcall(function() return obj[field] end)
+  if ok and t ~= nil and pcall(function() return #t end) then return t end
+  return nil
+end
+
 local function tag_names(tags)
   local out = {}
   for i = 1, #tags do out[i] = tags[i]:ToString() end
   return out
+end
+
+local function device_of(target, route)
+  if ue.is_valid(target) and not ue.full_name(target):match("^DCTCableRouteComponent ") then return target end
+  local ok, owner = pcall(function() return route:GetOwner() end)
+  if ok and ue.is_valid(owner) then return owner end
+  return nil
+end
+
+-- Puts want (or nothing) as the only DCTMK_MaxCable_* tag into an array of names, keeps the other tags.
+local function set_tag(tags, want, what)
+  local kept, found = {}, nil
+  for _, n in ipairs(tag_names(tags)) do
+    if n:match("^" .. BASE .. "_%d+$") then found = n else kept[#kept + 1] = n end
+  end
+  if found ~= want then
+    if want then kept[#kept + 1] = want end
+    tags:Empty()
+    for i, n in ipairs(kept) do
+      local _ = tags[i]
+      tags[i] = FName(n)
+    end
+    if #tags ~= #kept then return false, "the tags of the " .. what .. " could not be changed" end
+  end
+  if not want then return true end
+  -- The hook compares name indexes: the number of the tag has to be split off by the engine.
+  local ok, same = pcall(function()
+    local idx = name_index()
+    for i = 1, #tags do
+      if tags[i]:ToString() == want then return tags[i]:GetComparisonIndex() == idx end
+    end
+    return false
+  end)
+  if not ok or not same then return false, "the tag " .. want .. " was not stored as expected" end
+  return true
+end
+
+local function tag_metres(tags)
+  for _, n in ipairs(tag_names(tags)) do
+    local m = n:match("^" .. BASE .. "_(%d+)$")
+    if m then return tonumber(m) end
+  end
+  return nil
 end
 
 -- Gives a device a longer maximum for the cable that feeds it. metres = nil removes it.
@@ -82,32 +132,16 @@ function cables.max_length(mod_id, target, metres)
   end
   local route = route_of(target)
   if not route then return false, "this object has no cable input (InputRoute)" end
-  local tags = route.ComponentTags
-  local names, kept, found = tag_names(tags), {}, nil
-  for _, n in ipairs(names) do
-    if n:match("^" .. BASE .. "_%d+$") then found = n else kept[#kept + 1] = n end
-  end
+  local device = device_of(target, route)
+  if not device then return false, "the cable input belongs to no device" end
   local want = metres and (BASE .. "_" .. metres) or nil
-  if found ~= want then
-    if metres then kept[#kept + 1] = want end
-    tags:Empty()
-    for i, n in ipairs(kept) do
-      local _ = tags[i]
-      tags[i] = FName(n)
-    end
-    if #tags ~= #kept then return false, "the tags of the route could not be changed" end
-  end
+  local rtags, dtags = tags_of(route, "ComponentTags"), tags_of(device, "Tags")
+  if not rtags or not dtags then return false, "the device or its cable input has no tags" end
+  local ok, e = set_tag(rtags, want, "route")
+  if ok then ok, e = set_tag(dtags, want, "device") end
+  if not ok then return false, e end
   if not metres then return true end
   cables.users[mod_id] = true
-  -- The hook compares name indexes: the number of the tag has to be split off by the engine.
-  local ok, same = pcall(function()
-    local idx = name_index()
-    for i = 1, #tags do
-      if tags[i]:ToString() == want then return tags[i]:GetComparisonIndex() == idx end
-    end
-    return false
-  end)
-  if not ok or not same then return false, "the tag " .. want .. " was not stored as expected" end
   if not (cables.approved and cables.approved(mod_id)) then
     if not cables.told[mod_id] then
       cables.told[mod_id] = true
@@ -121,15 +155,16 @@ function cables.max_length(mod_id, target, metres)
   return true
 end
 
--- The device's own maximum in metres, or nil.
+-- The device's own maximum in metres, or nil (also nil when only one of the two tags is there).
 function cables.max_length_of(target)
   local route = route_of(target)
   if not route then return nil end
-  for _, n in ipairs(tag_names(route.ComponentTags)) do
-    local m = n:match("^" .. BASE .. "_(%d+)$")
-    if m then return tonumber(m) end
-  end
-  return nil
+  local device = device_of(target, route)
+  local rtags, dtags = tags_of(route, "ComponentTags"), device and tags_of(device, "Tags")
+  if not rtags or not dtags then return nil end
+  local m = tag_metres(rtags)
+  if tag_metres(dtags) ~= m then return nil end
+  return m
 end
 
 -- Development only: count the game's calls of the cable length getter and name the object of the last call.
@@ -154,29 +189,6 @@ function cables.trace(mod_id, what)
       local n = tonumber(hex, 16)
       return "last " .. hex .. ((n and n ~= 0) and (" (" .. name_route(n) .. ")") or "")
     end)
-    -- The aim snapshot: name every address, also one that points a little into an object (an interface).
-    local head, aim = msg:match("^(.-)( | aim:.*)$")
-    if aim then
-      local objs = {}
-      for _, cls in ipairs({ "Actor", "DCTCableRouteComponent", "DCTCablePortComponent" }) do
-        for _, o in ipairs(FindAllOf(cls) or {}) do objs[#objs + 1] = { o:GetAddress(), o } end
-      end
-      aim = aim:gsub("(%w+) (%x%x%x%x%x+)", function(label, hex)
-        local n = tonumber(hex, 16)
-        if not n or n == 0 then return label .. " 0" end
-        local best, off
-        for _, e in ipairs(objs) do
-          local d = n - e[1]
-          if d >= 0 and d < 0x1000 and (not off or d < off) then best, off = e[2], d end
-        end
-        if not best then return label .. " " .. hex .. " (?)" end
-        local who = ue.full_name(best):match("([^%.:]+)$") or "?"
-        pcall(function() who = who .. " '" .. best.DeviceName:ToString() .. "'" end)
-        pcall(function() who = who .. " of '" .. best:GetOwner().DeviceName:ToString() .. "'" end)
-        return string.format("%s %s (%s%s)", label, hex, who, off > 0 and string.format(" +0x%x", off) or "")
-      end)
-      msg = head .. aim
-    end
   end
   return done ~= false, msg
 end
@@ -204,6 +216,13 @@ function cables.describe(target)
     local want = tonumber(hex, 16)
     if want and want ~= 0 then
       local who = "not a cable route"
+      for _, d in ipairs(FindAllOf("Actor") or {}) do
+        if d:GetAddress() == want then
+          who = ue.full_name(d):match("([^%.:]+)$") or "?"
+          pcall(function() who = who .. " '" .. d.DeviceName:ToString() .. "'" end)
+          break
+        end
+      end
       for _, r in ipairs(FindAllOf("DCTCableRouteComponent") or {}) do
         if r:GetAddress() == want then
           local ok, owner = pcall(function() return r:GetOwner() end)

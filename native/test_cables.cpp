@@ -68,9 +68,9 @@ int main(int argc, char** argv) {
   check("use the mapped exe", has(call(buf), "\tok\t"));
 
   std::string r = call("cables_probe");
-  check("probe finds the four places unchanged", has(r, "\tok\tfound") && !has(r, "(ours)") && !has(r, "(foreign)"), r);
-  struct Site { const char* key; unsigned long long rva; unsigned char orig[8]; size_t len; } sites[4] = {
-      {"planner"}, {"planner_limit"}, {"check"}, {"display"}};
+  check("probe finds the five places unchanged", has(r, "\tok\tfound") && !has(r, "(ours)") && !has(r, "(foreign)"), r);
+  struct Site { const char* key; unsigned long long rva; unsigned char orig[8]; size_t len; } sites[5] = {
+      {"planner"}, {"planner_limit"}, {"check"}, {"display"}, {"aim"}};
   for (auto& s : sites) {
     std::string k = std::string(" ") + s.key + "=exe+0x";
     size_t at = r.find(k);
@@ -78,7 +78,8 @@ int main(int argc, char** argv) {
     s.len = !strcmp(s.key, "check") ? 7 : 5;
     if (s.rva) memcpy(s.orig, base + s.rva, s.len);
   }
-  check("all places have an address", sites[0].rva && sites[1].rva && sites[2].rva && sites[3].rva);
+  check("all places have an address", sites[0].rva && sites[1].rva && sites[2].rva && sites[3].rva && sites[4].rva);
+  check("aim is the place found by measuring", sites[4].rva == 0x4DEB2EC);
   if (fails) return 1;
 
   r = call("cables_on\t777");
@@ -90,6 +91,7 @@ int main(int argc, char** argv) {
   check("check calls stub V, two nops", base[sites[2].rva] == 0xE8 && target(sites[2]) == block + 0x100 &&
                                             base[sites[2].rva + 5] == 0x90 && base[sites[2].rva + 6] == 0x90);
   check("display calls stub H", base[sites[3].rva] == 0xE8 && target(sites[3]) == block + 0x200);
+  check("aim calls stub A", base[sites[4].rva] == 0xE8 && target(sites[4]) == block + 0x300);
   check("stubs are near the game", block && (block > (unsigned long long)base ? block - (unsigned long long)base : (unsigned long long)base - block) < 0x7FF00000ull);
 
   auto* code = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
@@ -136,6 +138,43 @@ int main(int argc, char** argv) {
   catalog.max = 5000;
   check("H: a longer game value wins (LongerCables)", eqf(H(&plain, &infra, sH), 5000) && eqf(H(&marked, &infra, sH), 6000));
 
+  // A (aim): rcx = infrastructure, rbp+0C8h = device aimed at, r13+968h = device whose input the cable comes from.
+  // Devices carry the tag in AActor::Tags (+1E8h data, +1F0h count).
+  {
+    static const unsigned char kThunkA[] = {  // float f(infra, void** regs {rbp, r13}, stub)
+        0x55, 0x41, 0x55, 0x48, 0x83, 0xEC, 0x28,  // push rbp, r13; sub rsp,28h
+        0x48, 0x8B, 0x2A, 0x4C, 0x8B, 0x6A, 0x08,  // rbp = regs[0], r13 = regs[1]
+        0x41, 0xFF, 0xD0,                          // call r8
+        0x48, 0x83, 0xC4, 0x28, 0x41, 0x5D, 0x5D, 0xC3};
+    memcpy(code + 0x300, kThunkA, sizeof kThunkA);
+    auto A = reinterpret_cast<Thunk>(code + 0x300);
+    void* sA = reinterpret_cast<void*>(block + 0x300);
+    struct Device { unsigned char pad[0x1E8] = {}; FName* tags = nullptr; int num = 0, max = 0; };
+    Device dmarked, dplain;
+    dmarked.tags = tags + 0; dmarked.num = 2;
+    FName t2[2] = {{5, 0}, {777, 61}};
+    dmarked.tags = t2;
+    alignas(16) static unsigned char frame[0x200], player[0x1000];
+    void* regs[2] = {frame, player};
+    auto at = [](unsigned char* p, size_t off, void* v) { memcpy(p + off, &v, sizeof v); };
+    catalog.max = 2000;
+    at(frame, 0xC8, &dplain); at(player, 0x968, nullptr);
+    check("A: plain device, 20 m", eqf(A(&infra, regs, sA), 2000));
+    at(frame, 0xC8, &dmarked);
+    got = A(&infra, regs, sA);
+    snprintf(line, sizeof line, "%g", got);
+    check("A: aimed at a marked device, 60 m", eqf(got, 6000), line);
+    at(frame, 0xC8, &dplain); at(player, 0x968, &dmarked);
+    check("A: cable from a marked device's input, 60 m", eqf(A(&infra, regs, sA), 6000));
+    at(frame, 0xC8, nullptr); at(player, 0x968, nullptr);
+    check("A: nothing aimed at, 20 m", eqf(A(&infra, regs, sA), 2000));
+    catalog.max = 0; at(frame, 0xC8, &dmarked);
+    check("A: 0 (no limit) stays", eqf(A(&infra, regs, sA), 0));
+    catalog.max = 7000;
+    check("A: never shorter than the game's value", eqf(A(&infra, regs, sA), 7000));
+    catalog.max = 2000;
+  }
+
   r = call("cables_on\t778");
   check("on again with another name", has(r, "\tok\t"), r);
   v = 2000; check("P: the old name does nothing now", eqf(P(&marked, &v, sP), 2000));
@@ -151,14 +190,14 @@ int main(int argc, char** argv) {
   r = call("cables_off");
   bool restored = true;
   for (auto& s : sites) restored = restored && !memcmp(base + s.rva, s.orig, s.len);
-  check("off restores every byte", has(r, "\tok\toff, 4 places restored") && restored, r);
+  check("off restores every byte", has(r, "\tok\toff, 5 places restored") && restored, r);
   r = call("cables_off");
   check("off twice", has(r, "\tok\toff, 0"), r);
   r = call("cables_on\t777");
   check("on again", has(r, "\tok\ton at"), r);
   // The trace finds the game's getter calls also while the hooks are on, and gives every byte back.
   r = call("cables_trace\ton");
-  check("trace on with hooks on", has(r, "\tok\t6 of 6 calls traced"), r);
+  check("trace on with hooks on", has(r, "\tok\t5 of 5 calls traced"), r);
   {
     // Call the stub of the first traced site the way the game would: it must reach the getter and count.
     uint8_t* site = base + 0x4D683B6;
@@ -172,38 +211,13 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(obj + 0x130) = cat;
     float got = (site[0] == 0xE8) ? stub(obj) : -1.0f;
     check("a traced call reaches the getter", got == want, std::to_string(got));
-    // The aim site's stub with its snapshot, called with the registers the game has there.
-    uint8_t* aim = base + 0x4DEB2EC;
-    memcpy(&rel, aim + 1, 4);
-    static const uint8_t thunk_code[] = {
-        0x53, 0x56, 0x57, 0x55, 0x41, 0x55, 0x48, 0x83, 0xEC, 0x20,        // push rbx,rsi,rdi,rbp,r13; sub rsp,20h
-        0x48, 0x8B, 0x1A, 0x48, 0x8B, 0x72, 0x08, 0x4C, 0x8B, 0x6A, 0x10,  // rbx,rsi,r13 from [rdx]
-        0x48, 0x8B, 0x6A, 0x18, 0x48, 0x8B, 0x7A, 0x20,                    // rbp,rdi
-        0x41, 0xFF, 0xD0,                                                  // call r8
-        0x48, 0x83, 0xC4, 0x20, 0x41, 0x5D, 0x5D, 0x5F, 0x5E, 0x5B, 0xC3}; // restore, ret
-    auto* thunk = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    memcpy(thunk, thunk_code, sizeof thunk_code);
-    alignas(16) static uint8_t frame[0x200] = {}, player[0x1000] = {}, carried[0x10] = {};
-    *reinterpret_cast<void**>(frame + 0xC8) = reinterpret_cast<void*>(0x1111);
-    *reinterpret_cast<void**>(player + 0x968) = reinterpret_cast<void*>(0x2222);
-    *reinterpret_cast<void**>(carried) = reinterpret_cast<void*>(0x3333);
-    void* regs[5] = {reinterpret_cast<void*>(0x4444), reinterpret_cast<void*>(0x5555), player, frame, carried};
-    auto run = reinterpret_cast<float (*)(void*, void**, void*)>(thunk);
-    float got2 = (aim[0] == 0xE8) ? run(obj, regs, aim + 5 + rel) : -1.0f;
-    check("the aim stub reaches the getter", got2 == want, std::to_string(got2));
-    r = call("cables_trace\treport");
-    char snap[200];
-    snprintf(snap, sizeof snap, "aim: rbx 4444 rsi 5555 player %llx hit 1111 input_owner 2222 carried 3333",
-             reinterpret_cast<unsigned long long>(player));
-    check("the aim snapshot", has(r, snap) && has(r, "exe+0x4DEB2EC calls 1 last"), r);
-    VirtualFree(thunk, 0, MEM_RELEASE);
     r = call("cables_trace\treport");
     char addr[32];
     snprintf(addr, sizeof addr, "calls 1 last %llx", reinterpret_cast<unsigned long long>(obj));
     check("trace report counts it", has(r, ("exe+0x4D683B6 " + std::string(addr)).c_str()), r);
   }
   r = call("cables_trace\toff");
-  check("trace off", has(r, "\tok\t6 calls restored"), r);
+  check("trace off", has(r, "\tok\t5 calls restored"), r);
   call("cables_off");
   restored = true;
   for (auto& s : sites) restored = restored && !memcmp(base + s.rva, s.orig, s.len);
