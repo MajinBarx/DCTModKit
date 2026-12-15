@@ -115,7 +115,6 @@ function api.create(mod, kit)
     max_length = function(target, metres) return cables.max_length(id, target, metres) end,
     max_length_of = cables.max_length_of,
     describe = cables.describe,
-    trace = function(what) return cables.trace(id, what) end,
   }
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.

@@ -48,8 +48,8 @@ MyMod/
 | `keep` | Names of the object's own parts that stay visible, e.g. `["StatusLed", "Screen"]` |
 
 Placed objects and the ghost while placing show the model. The object's own meshes, its screen and its texts are hidden,
-except those in `keep`. Collision and the place where cables plug in stay as they are on the base: the model only
-changes the look.
+except those in `keep`. Cable sockets always stay visible, so cables can be plugged in; place the model so that they
+sit on its surface. Collision and the sockets stay where they are on the base: the model only changes the look.
 
 ## From Lua
 

@@ -168,32 +168,6 @@ function cables.max_length_of(target)
   return m
 end
 
--- Development only: count the game's calls of the cable length getter and name the object of the last call.
-local function name_route(addr)
-  for _, r in ipairs(FindAllOf("DCTCableRouteComponent") or {}) do
-    if r:GetAddress() == addr then
-      local who = ue.full_name(r):match("([^%.:]+%.[^%.:]+)$") or ue.full_name(r)
-      pcall(function() who = who .. " of '" .. r:GetOwner().DeviceName:ToString() .. "'" end)
-      return who
-    end
-  end
-  return "not a cable route"
-end
-
-function cables.trace(mod_id, what)
-  if not (cables.approved and cables.approved(mod_id)) then return false, "needs code patch approval" end
-  local ok, done, msg = pcall(util.native, "cables_trace\t" .. what)
-  if not ok then return false, tostring(done) end
-  msg = tostring(msg)
-  if what == "report" then
-    msg = msg:gsub("last (%x+)", function(hex)
-      local n = tonumber(hex, 16)
-      return "last " .. hex .. ((n and n ~= 0) and (" (" .. name_route(n) .. ")") or "")
-    end)
-  end
-  return done ~= false, msg
-end
-
 -- A line for logs: the tags Lua sees and what the native hook sees at the same route.
 function cables.describe(target)
   local route = route_of(target)

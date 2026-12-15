@@ -329,15 +329,18 @@ the cable that feeds them, for example a fiber uplink of 60 m. Needs `"min_modki
 - From Lua: `DCT.cables.max_length(actor, 60)` returns `true`, or `false` and the reason. `nil` removes it again.
   `DCT.cables.max_length_of(actor)` gives the value or `nil`.
 
-The value is a tag `DCTMK_MaxCable_60` on the object's `InputRoute`. The ModKit's native helper changes the four
-places that read the maximum (route planner, the check when a cable is laid, the cable tool's display), so that a
-cable into a marked object may be as long as its tag says. Cables only get longer: a smaller value than the game's has
-no effect. Objects without the tag are not changed.
+The value is a tag `DCTMK_MaxCable_60` on the object itself and on its `InputRoute`. The ModKit's native helper
+changes the seven places that read the maximum: route planner, the check when a cable is laid, the cable in the
+player's hand while it is aimed at a socket, pressing E to plug it in, and the cable tool's display and info window.
+A cable into a marked object may then be as long as its tag says, also a cable that starts at the marked object's
+input. Cables only get longer: a smaller value than the game's has no effect. Objects without the tag are not changed.
 
 This changes game code, so it works only after the player approved the mod in `DCTMods/code_patches.txt`, like code
 patches. Without approval cables stay at the game's length. The ModKit finds the places by their code and checks the
 bytes before it changes them; it does not depend on a code patch of the mod, and it is kept up to date with new game
-builds. Tested with game build 27393617. Single player and host only.
+builds. Tested with game build 27393617 in single player: a 28 m cable into a fiber switch with 60 m plugs in, the info
+window shows 60 m, and other switches keep 20 m (also for a cable that starts at the fiber switch's output). Co-op is
+untested; it needs the host's approval.
 
 The places and the idea come from GlasfaserSchrankNative by shinobiofgloom (MIT License, see
 [native/THIRD_PARTY_NOTICES.md](native/THIRD_PARTY_NOTICES.md)).

@@ -225,33 +225,7 @@ int main(int argc, char** argv) {
   check("off twice", has(r, "\tok\toff, 0"), r);
   r = call("cables_on\t777");
   check("on again", has(r, "\tok\ton at"), r);
-  // The trace finds the game's getter calls also while the hooks are on, and gives every byte back.
-  r = call("cables_trace\ton");
-  check("trace on with hooks on", has(r, "\tok\t3 of 3 calls traced"), r);
-  {
-    // Call the stub of the first traced site the way the game would: it must reach the getter and count.
-    uint8_t* site = base + 0x4D683B6;
-    int32_t rel;
-    memcpy(&rel, site + 1, 4);
-    auto stub = reinterpret_cast<float (*)(void*)>(site + 5 + rel);
-    alignas(16) static uint8_t cat[0x100] = {};
-    alignas(16) static uint8_t obj[0x200] = {};
-    float want = 1234.5f;
-    memcpy(cat + 0x64, &want, 4);
-    *reinterpret_cast<void**>(obj + 0x130) = cat;
-    float got = (site[0] == 0xE8) ? stub(obj) : -1.0f;
-    check("a traced call reaches the getter", got == want, std::to_string(got));
-    r = call("cables_trace\treport");
-    char addr[32];
-    snprintf(addr, sizeof addr, "calls 1 last %llx", reinterpret_cast<unsigned long long>(obj));
-    check("trace report counts it", has(r, ("exe+0x4D683B6 " + std::string(addr)).c_str()), r);
-  }
-  r = call("cables_trace\toff");
-  check("trace off", has(r, "\tok\t3 calls restored"), r);
   call("cables_off");
-  restored = true;
-  for (auto& s : sites) restored = restored && !memcmp(base + s.rva, s.orig, s.len);
-  check("after trace and off: every byte restored", restored);
 
   // Someone else changed a place: nothing is written.
   DWORD old;
