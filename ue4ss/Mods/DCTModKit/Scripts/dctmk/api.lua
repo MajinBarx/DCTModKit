@@ -96,6 +96,7 @@ function api.create(mod, kit)
   DCT.player = ue.local_player
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
   DCT.buildable = buildables.definition -- build definition of a new buildable from buildables/*.json
+  DCT.placed = buildables.placed         -- placed objects of a new buildable in the current world
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.
   function DCT.tweak(entry)

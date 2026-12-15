@@ -321,14 +321,76 @@ function buildables.fix_cards()
   return fixed
 end
 
+-- Placed objects ----------------------------------------------------------------
+-- The game keeps every placed object with its build definition in BaquBuildManager.Placed.
+-- A placed object shows the name of its actor class, so objects of new buildables get theirs.
+
+local function address(o)
+  local ok, a = pcall(function() return o:GetAddress() end)
+  return ok and a or nil
+end
+
+local function manager()
+  local world = ue.world()
+  local w = world and address(world)
+  if not w then return nil end
+  if buildables.manager_world == w and ue.is_valid(buildables.manager) then return buildables.manager end
+  buildables.manager, buildables.manager_world = ue.find_current("BaquBuildManager"), w
+  return buildables.manager
+end
+
+-- Calls fn(actor, entry, record) for every placed object of a new buildable.
+local function each_placed(fn)
+  local ours = {}
+  for _, e in ipairs(buildables.entries) do
+    local a = e.state == "active" and ue.is_valid(e.def) and address(e.def)
+    if a then ours[a] = e end
+  end
+  if next(ours) == nil then return end
+  local m = manager()
+  if not m then return end
+  local list = m.Placed
+  for i = 1, #list do
+    local r = list[i]
+    local e = ours[address(r.Definition) or false]
+    if e and ue.is_valid(r.Actor) then fn(r.Actor, e, r) end
+  end
+end
+
+-- Placed objects of a new buildable in the current world.
+function buildables.placed(id)
+  local want = buildables.by_id[tostring(id):lower()]
+  local out = {}
+  if not want then return out end
+  each_placed(function(actor, e) if e == want then out[#out + 1] = actor end end)
+  return out
+end
+
+-- Returns how many objects got their name.
+function buildables.fix_names()
+  local fixed = 0
+  each_placed(function(actor, e)
+    local ok, now = pcall(function() return actor.DeviceName:ToString() end)
+    if ok and now ~= e.name then
+      actor.DeviceName = FText(e.name)
+      fixed = fixed + 1
+    end
+  end)
+  return fixed
+end
+
 -- Runs while the game runs, once there are new buildables.
 function buildables.watch_cards()
   if buildables.watching then return end
   for _, e in ipairs(buildables.entries) do
     if e.state == "active" then
       buildables.watching = true
+      local ticks = 0
       ue.loop(250, function()
+        ticks = ticks + 1
         local ok, err = pcall(buildables.fix_cards)
+        -- Names once a second: the list of placed objects can be long.
+        if ok and ticks % 4 == 0 then ok, err = pcall(buildables.fix_names) end
         if not ok then
           util.err("build menu pictures: %s", tostring(err))
           buildables.watching = false
