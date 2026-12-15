@@ -1,8 +1,9 @@
 -- Longer cables at marked devices.
 --
--- The game has one maximum cable length. dctmk_native.dll hooks the five places that read it (route planner,
--- the check when a cable is laid, the cable tool's display, and the cable in the player's hand while it is
--- aimed at a socket): there the larger of the game's value and the device's own value is used. A device is
+-- The game has one maximum cable length. dctmk_native.dll hooks the seven places that read it (route planner,
+-- the check when a cable is laid, the cable tool's display and info window, the cable in the player's hand
+-- while it is aimed at a socket, and pressing E to plug it in): there the larger of the game's value and the
+-- device's own value is used. A device is
 -- marked with the tag DCTMK_MaxCable_<metres> twice: on its input route (the cable that feeds it) and on the
 -- device itself (AActor Tags, read while a cable in hand is aimed at it). Cables only get longer, never shorter.
 --
@@ -235,8 +236,23 @@ function cables.describe(target)
     end
   end
   native = head .. seen
-  return string.format("state %s, lua: base index %s, tags %s, route %x | native: %s", cables.state, tostring(base),
-    table.concat(parts, ", "), route:GetAddress(), native)
+  -- The device: its tags as Lua sees them, and as the aim hook reads them (AActor Tags in memory).
+  local dev = device_of(target, route)
+  local dpart = "no device"
+  if dev then
+    local dn = {}
+    local dt = tags_of(dev, "Tags")
+    for _, n in ipairs(dt and tag_names(dt) or {}) do dn[#dn + 1] = n end
+    local dnative = "?"
+    if util.native then
+      local ok, done, msg = pcall(util.native, string.format("cables_peek_device\t%x", dev:GetAddress()))
+      dnative = ok and tostring(msg) or tostring(done)
+      dnative = dnative:match("^(.-) | last seen") or dnative
+    end
+    dpart = string.format("device %x lua tags %s | native: %s", dev:GetAddress(), table.concat(dn, ", "), dnative)
+  end
+  return string.format("state %s, lua: base index %s, tags %s, route %x | native: %s || %s", cables.state, tostring(base),
+    table.concat(parts, ", "), route:GetAddress(), native, dpart)
 end
 
 function cables.status_lines()

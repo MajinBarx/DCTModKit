@@ -526,7 +526,7 @@ struct CableSite {
   const char* find;
   size_t offset;
   const char* expect;
-  int stub;  // 0 planner, 1 check, 2 display, 3 aim
+  int stub;  // 0 planner, 1 check, 2 display, 3 aim, 4 plug, 5 info
   uint8_t* addr = nullptr;
   size_t len = 0;
   uint8_t orig[8] = {};
@@ -543,6 +543,11 @@ CableSite g_cable_sites[] = {
     // While the player aims a carried cable at a socket, the game copies the limit into the carried cable
     // (+5C0h) and checks the length against it. rbp+0C8h: the device aimed at; r13: the player.
     {"aim", "4D 85 F6 74 11 49 8B CE E8 ?? ?? ?? ?? 48 8B 85 A0 01 00 00 EB 03", 8, "E8 ?? ?? ?? ??", 3},
+    // Pressing E with a cable in hand: the length is checked once more against the game's limit. rbp: the player.
+    // The limit of the carried cable (set at "aim") is used too.
+    {"plug", "0F 28 F0 E8 ?? ?? ?? ?? 0F 2F F0 0F 28 B4 24 90 00 00 00 77 0D", 3, "E8 ?? ?? ?? ??", 4},
+    // The cable tool's info window ("28.2 m / 20.0 m"). rsi: the player.
+    {"info", "4D 85 FF 74 0A 49 8B CF E8 ?? ?? ?? ?? EB 03 0F 57 C0 0F 29 B4 24 D0 00 00 00", 8, "E8 ?? ?? ?? ??", 5},
 };
 constexpr size_t kCableSites = sizeof g_cable_sites / sizeof g_cable_sites[0];
 constexpr int kMaxMetres = 1000;
@@ -552,9 +557,11 @@ const char* kGetterHead = "48 83 EC 28 48 8B 81 30 01 00 00 48 85 C0";
 const char* kGetterTail = "F3 0F 10 40 64 48 83 C4 28 C3";
 
 // Block of 3 pages near the game: code, data, table of lengths (index = FName number = metres + 1).
-constexpr size_t kStubP = 0x000, kStubV = 0x100, kStubH = 0x200, kStubA = 0x300;
-constexpr size_t kData = 0x1000, kDName = 0x00, kDTable = 0x08, kDGetter = 0x10, kDZero = 0x18, kDFuncs = 0x40,
-                 kDUnwP = 0x80, kDUnwV = 0xA0, kDUnwH = 0xC0, kDUnwA = 0xE0, kDSeenP = 0x20, kDSeenV = 0x28,
+constexpr size_t kStubP = 0x000, kStubV = 0x100, kStubH = 0x200, kStubA = 0x300, kStubC = 0x500, kStubD = 0x580;
+// The player's cable in hand (UPROPERTY CarriedCable) and the limit the game copies into it (native field).
+constexpr int32_t kCarriedCable = 0x838, kCarriedLimit = 0x5C0;
+constexpr size_t kData = 0x1000, kDName = 0x00, kDTable = 0x08, kDGetter = 0x10, kDZero = 0x18, kDFuncs = 0x200,
+                 kDUnwP = 0x80, kDUnwV = 0xA0, kDUnwH = 0xC0, kDUnwA = 0xE0, kDUnwC = 0x100, kDUnwD = 0x120, kDSeenP = 0x20, kDSeenV = 0x28,
                  kDSeenH = 0x30, kDSeenA = 0x38, kDSeenA2 = 0x78;
 // Where the tags are: UActorComponent::ComponentTags and AActor::Tags (TArray<FName>: data, count).
 constexpr int32_t kComponentTags = 0x68, kActorTags = 0x1E8;
@@ -631,6 +638,11 @@ std::string cable_find() {
   auto& a = g_cable_sites[4];
   memcpy(&rel, a.addr + 1, 4);
   if (a.addr + 5 + rel != getter) return g_cable_found_error = "aim: the call does not go to the game's cable length getter";
+  for (int k = 5; k <= 6; ++k) {
+    memcpy(&rel, g_cable_sites[k].addr + 1, 4);
+    if (g_cable_sites[k].addr + 5 + rel != getter)
+      return g_cable_found_error = std::string(g_cable_sites[k].key) + ": the call does not go to the game's cable length getter";
+  }
   g_cable_found = true;
   return "";
 }
@@ -779,26 +791,55 @@ std::string cable_build() {
   e.done();
   e.b({0x48, 0x83, 0xC4, 0x28, 0x5E, 0x5A, 0x59, 0x58, 0xC3});
   uint8_t* endA = e.p;
-  if (endP > b + kStubV || endV > b + kStubH || endH > b + kStubA || endA > b + kData) return "internal: stub too long";
+  // C (plug, player in rbp) and D (info, player in rsi):
+  //   sub rsp,28h; call [getter]; mov rax,[player+838h]; test rax,rax; je done; comiss xmm0,[zero]; jbe done;
+  //   maxss xmm0,[rax+5C0h]; done: add rsp,28h; ret
+  auto carried = [&](size_t at, uint8_t modrm) {
+    e = Emit{b + at};
+    e.b({0x48, 0x83, 0xEC, 0x28, 0xFF, 0x15});
+    e.rip(d + kDGetter);
+    e.b({0x48, 0x8B, modrm});
+    put32(e.p, kCarriedCable); e.p += 4;
+    e.b({0x48, 0x85, 0xC0});
+    e.jcc_done(0x84);
+    e.b({0x0F, 0x2F, 0x05});
+    e.rip(d + kDZero);
+    e.jcc_done(0x86);
+    e.b({0xF3, 0x0F, 0x5F, 0x80});
+    put32(e.p, kCarriedLimit); e.p += 4;
+    e.done();
+    e.b({0x48, 0x83, 0xC4, 0x28, 0xC3});
+    return e.p;
+  };
+  uint8_t* endC = carried(kStubC, 0x85);  // [rbp+disp32]
+  uint8_t* endD = carried(kStubD, 0x86);  // [rsi+disp32]
+  if (endP > b + kStubV || endV > b + kStubH || endH > b + kStubA || endA > b + kStubC || endC > b + kStubD ||
+      endD > b + kData)
+    return "internal: stub too long";
 
   // UWOP_PUSH_NONVOL = 0, UWOP_ALLOC_SMALL = 2; register numbers rax 0, rcx 1, rdx 2.
   unwind_info(d + kDUnwP, 8, {{8, 0x20}, {7, 0x10}, {6, 0x00}});
   unwind_info(d + kDUnwV, 7, {{7, 0x20}, {6, 0x10}, {5, 0x00}});
   unwind_info(d + kDUnwH, 7, {{7, 0x02 | (3 << 4)}, {3, 0x20}, {2, 0x10}, {1, 0x00}});
   unwind_info(d + kDUnwA, 8, {{8, 0x02 | (4 << 4)}, {4, 0x60}, {3, 0x20}, {2, 0x10}, {1, 0x00}});
+  unwind_info(d + kDUnwC, 4, {{4, 0x02 | (4 << 4)}});
+  unwind_info(d + kDUnwD, 4, {{4, 0x02 | (4 << 4)}});
   auto* rf = reinterpret_cast<RUNTIME_FUNCTION*>(d + kDFuncs);
   rf[0] = {static_cast<DWORD>(kStubP), static_cast<DWORD>(endP - b), static_cast<DWORD>(kData + kDUnwP)};
   rf[1] = {static_cast<DWORD>(kStubV), static_cast<DWORD>(endV - b), static_cast<DWORD>(kData + kDUnwV)};
   rf[2] = {static_cast<DWORD>(kStubH), static_cast<DWORD>(endH - b), static_cast<DWORD>(kData + kDUnwH)};
   rf[3] = {static_cast<DWORD>(kStubA), static_cast<DWORD>(endA - b), static_cast<DWORD>(kData + kDUnwA)};
+  rf[4] = {static_cast<DWORD>(kStubC), static_cast<DWORD>(endC - b), static_cast<DWORD>(kData + kDUnwC)};
+  rf[5] = {static_cast<DWORD>(kStubD), static_cast<DWORD>(endD - b), static_cast<DWORD>(kData + kDUnwD)};
   DWORD old;
   if (!VirtualProtect(b, 0x1000, PAGE_EXECUTE_READ, &old)) return fmt("VirtualProtect failed (%lu)", GetLastError());
   if (!VirtualProtect(b + kTable, 0x1000, PAGE_READONLY, &old)) return fmt("VirtualProtect failed (%lu)", GetLastError());
   FlushInstructionCache(GetCurrentProcess(), b, 0x1000);
-  if (!RtlAddFunctionTable(rf, 4, reinterpret_cast<DWORD64>(b))) return "RtlAddFunctionTable failed";
+  if (!RtlAddFunctionTable(rf, 6, reinterpret_cast<DWORD64>(b))) return "RtlAddFunctionTable failed";
   g_cable_block = b;
   for (auto& s : g_cable_sites) {
-    uint8_t* stub = b + (s.stub == 0 ? kStubP : s.stub == 1 ? kStubV : s.stub == 2 ? kStubH : kStubA);
+    static const size_t at[] = {kStubP, kStubV, kStubH, kStubA, kStubC, kStubD};
+    uint8_t* stub = b + at[s.stub];
     s.ours[0] = 0xE8;
     put32(s.ours + 1, stub - (s.addr + 5));
     for (size_t i = 5; i < s.len; ++i) s.ours[i] = 0x90;
@@ -837,7 +878,7 @@ std::string cables_off(std::string& msg) {
   return err;
 }
 
-// cables_on <name index>: hooks all five places (or none).
+// cables_on <name index>: hooks all seven places (or none).
 std::string cables_on(const std::string& name, std::string& msg) {
   std::string e = cable_find();
   if (e.empty()) e = cable_build();
@@ -861,11 +902,11 @@ std::string cables_on(const std::string& name, std::string& msg) {
 }
 
 // cables_peek <route address>: what the stubs see at a route component (for logs). Reads safely.
-std::string cables_peek(const std::string& addr, std::string& msg) {
+std::string cables_peek(const std::string& addr, std::string& msg, int32_t off = kComponentTags) {
   uintptr_t r = static_cast<uintptr_t>(strtoull(addr.c_str(), nullptr, 16));
   struct { uint64_t data; int32_t num, max; } arr{};
   SIZE_T got = 0;
-  if (!r || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(r + 0x68), &arr, sizeof arr, &got) || got != sizeof arr)
+  if (!r || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(r + off), &arr, sizeof arr, &got) || got != sizeof arr)
     return "cannot read the route";
   std::string seen = "";
   if (g_cable_block) {
@@ -1043,6 +1084,8 @@ void run() {
       e = cables_on(a[1], msg);
     } else if (a[0] == "cables_peek" && a.size() == 2) {
       e = cables_peek(a[1], msg);
+    } else if (a[0] == "cables_peek_device" && a.size() == 2) {
+      e = cables_peek(a[1], msg, kActorTags);
     } else if (a[0] == "cables_trace" && a.size() == 2) {
       e = cables_trace(a[1], msg);
     } else if (a[0] == "cables_off") {

@@ -51,6 +51,7 @@ struct Route {  // only the fields the stubs read: ComponentTags at +0x68 (data)
 };
 
 int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IONBF, 0);
   if (argc < 3) { printf("usage: test_cables <dll> <game exe>\n"); return 2; }
   std::string dll = argv[1];
   dir = dll.substr(0, dll.find_last_of("\\/") + 1);
@@ -68,9 +69,9 @@ int main(int argc, char** argv) {
   check("use the mapped exe", has(call(buf), "\tok\t"));
 
   std::string r = call("cables_probe");
-  check("probe finds the five places unchanged", has(r, "\tok\tfound") && !has(r, "(ours)") && !has(r, "(foreign)"), r);
-  struct Site { const char* key; unsigned long long rva; unsigned char orig[8]; size_t len; } sites[5] = {
-      {"planner"}, {"planner_limit"}, {"check"}, {"display"}, {"aim"}};
+  check("probe finds the seven places unchanged", has(r, "\tok\tfound") && !has(r, "(ours)") && !has(r, "(foreign)"), r);
+  struct Site { const char* key; unsigned long long rva; unsigned char orig[8]; size_t len; } sites[7] = {
+      {"planner"}, {"planner_limit"}, {"check"}, {"display"}, {"aim"}, {"plug"}, {"info"}};
   for (auto& s : sites) {
     std::string k = std::string(" ") + s.key + "=exe+0x";
     size_t at = r.find(k);
@@ -80,10 +81,12 @@ int main(int argc, char** argv) {
   }
   check("all places have an address", sites[0].rva && sites[1].rva && sites[2].rva && sites[3].rva && sites[4].rva);
   check("aim is the place found by measuring", sites[4].rva == 0x4DEB2EC);
+  check("plug and info are the places found by measuring", sites[5].rva == 0x4D774A0 && sites[6].rva == 0x4EFDE27);
   if (fails) return 1;
 
   r = call("cables_on\t777");
   check("on", has(r, "cables_on\tok\ton at"), r);
+  if (fails) return 1;
   unsigned long long block = strtoull(call("test_block").c_str() + strlen("test_block\tok\t"), nullptr, 16);
   auto target = [&](const Site& s) { int rel; memcpy(&rel, base + s.rva + 1, 4); return reinterpret_cast<unsigned long long>(base + s.rva + 5 + rel); };
   check("planner calls stub P", base[sites[0].rva] == 0xE8 && target(sites[0]) == block);
@@ -92,6 +95,7 @@ int main(int argc, char** argv) {
                                             base[sites[2].rva + 5] == 0x90 && base[sites[2].rva + 6] == 0x90);
   check("display calls stub H", base[sites[3].rva] == 0xE8 && target(sites[3]) == block + 0x200);
   check("aim calls stub A", base[sites[4].rva] == 0xE8 && target(sites[4]) == block + 0x300);
+  check("plug calls stub C, info stub D", target(sites[5]) == block + 0x500 && target(sites[6]) == block + 0x580);
   check("stubs are near the game", block && (block > (unsigned long long)base ? block - (unsigned long long)base : (unsigned long long)base - block) < 0x7FF00000ull);
 
   auto* code = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
@@ -173,6 +177,32 @@ int main(int argc, char** argv) {
     catalog.max = 7000;
     check("A: never shorter than the game's value", eqf(A(&infra, regs, sA), 7000));
     catalog.max = 2000;
+
+    // C (plug, player in rbp) and D (info, player in rsi): the larger of the game's value and the cable in hand.
+    static const unsigned char kThunkD[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xD6, 0x41, 0xFF, 0xD0,
+                                            0x48, 0x83, 0xC4, 0x20, 0x5E, 0xC3};  // rsi = rdx
+    memcpy(code + 0x400, kThunkD, sizeof kThunkD);
+    auto D = reinterpret_cast<Thunk>(code + 0x400);
+    void* sC = reinterpret_cast<void*>(block + 0x500);
+    void* sD = reinterpret_cast<void*>(block + 0x580);
+    alignas(16) static unsigned char hand[0x1000];
+    float lim = 6000;
+    memcpy(hand + 0x5C0, &lim, 4);
+    void* pregs[2] = {player, nullptr};
+    at(player, 0x838, hand);
+    got = A(&infra, pregs, sC);
+    snprintf(line, sizeof line, "%g", got);
+    check("C: cable in hand with 60 m", eqf(got, 6000), line);
+    check("D: cable in hand with 60 m", eqf(D(&infra, player, sD), 6000));
+    at(player, 0x838, nullptr);
+    check("C: no cable in hand, 20 m", eqf(A(&infra, pregs, sC), 2000));
+    check("D: no cable in hand, 20 m", eqf(D(&infra, player, sD), 2000));
+    at(player, 0x838, hand);
+    lim = 1000; memcpy(hand + 0x5C0, &lim, 4);
+    check("C, D: never shorter than the game's value", eqf(A(&infra, pregs, sC), 2000) && eqf(D(&infra, player, sD), 2000));
+    catalog.max = 0; lim = 6000; memcpy(hand + 0x5C0, &lim, 4);
+    check("C, D: 0 (no limit) stays", eqf(A(&infra, pregs, sC), 0) && eqf(D(&infra, player, sD), 0));
+    catalog.max = 2000;
   }
 
   r = call("cables_on\t778");
@@ -190,14 +220,14 @@ int main(int argc, char** argv) {
   r = call("cables_off");
   bool restored = true;
   for (auto& s : sites) restored = restored && !memcmp(base + s.rva, s.orig, s.len);
-  check("off restores every byte", has(r, "\tok\toff, 5 places restored") && restored, r);
+  check("off restores every byte", has(r, "\tok\toff, 7 places restored") && restored, r);
   r = call("cables_off");
   check("off twice", has(r, "\tok\toff, 0"), r);
   r = call("cables_on\t777");
   check("on again", has(r, "\tok\ton at"), r);
   // The trace finds the game's getter calls also while the hooks are on, and gives every byte back.
   r = call("cables_trace\ton");
-  check("trace on with hooks on", has(r, "\tok\t5 of 5 calls traced"), r);
+  check("trace on with hooks on", has(r, "\tok\t3 of 3 calls traced"), r);
   {
     // Call the stub of the first traced site the way the game would: it must reach the getter and count.
     uint8_t* site = base + 0x4D683B6;
@@ -217,7 +247,7 @@ int main(int argc, char** argv) {
     check("trace report counts it", has(r, ("exe+0x4D683B6 " + std::string(addr)).c_str()), r);
   }
   r = call("cables_trace\toff");
-  check("trace off", has(r, "\tok\t5 calls restored"), r);
+  check("trace off", has(r, "\tok\t3 calls restored"), r);
   call("cables_off");
   restored = true;
   for (auto& s : sites) restored = restored && !memcmp(base + s.rva, s.orig, s.len);
