@@ -877,6 +877,8 @@ std::string cables_trace(const std::string& what, std::string& msg) {
       msg += fmt("%s%s calls %u last %llx", i ? "; " : "", rva(g_trace[i].addr).c_str(), *reinterpret_cast<uint32_t*>(d + 8),
                  *reinterpret_cast<unsigned long long*>(d));
     }
+    auto* q = reinterpret_cast<unsigned long long*>(g_trace_block + 0x1800);
+    msg += fmt(" | aim: rbx %llx rsi %llx player %llx hit %llx input_owner %llx carried %llx", q[0], q[1], q[2], q[3], q[4], q[5]);
     return "";
   }
   if (what == "off") {
@@ -920,6 +922,24 @@ std::string cables_trace(const std::string& what, std::string& msg) {
       em.b({0xFF, 0x25}); em.rip(b + 0x1F00);
       g_trace[i].ours[0] = 0xE8;
       put32(g_trace[i].ours + 1, (b + i * 32) - (g_trace[i].addr + 5));
+      if (rva(g_trace[i].addr) == "exe+0x4DEB2EC") {
+        // The aim site: a snapshot of what the game has at hand, then the normal stub.
+        uint8_t* q = b + 0x1800;
+        Emit x{b + 0x800};
+        x.b({0x48, 0x89, 0x1D}); x.rip(q);                                    // mov [q+0],rbx
+        x.b({0x48, 0x89, 0x35}); x.rip(q + 8);                                // mov [q+8],rsi
+        x.b({0x4C, 0x89, 0x2D}); x.rip(q + 16);                               // mov [q+16],r13
+        x.b({0x50});                                                          // push rax
+        x.b({0x48, 0x8B, 0x85, 0xC8, 0x00, 0x00, 0x00});                      // mov rax,[rbp+0C8h]
+        x.b({0x48, 0x89, 0x05}); x.rip(q + 24);
+        x.b({0x49, 0x8B, 0x85, 0x68, 0x09, 0x00, 0x00});                      // mov rax,[r13+968h]
+        x.b({0x48, 0x89, 0x05}); x.rip(q + 32);
+        x.b({0x48, 0x8B, 0x07});                                              // mov rax,[rdi]
+        x.b({0x48, 0x89, 0x05}); x.rip(q + 40);
+        x.b({0x58});                                                          // pop rax
+        x.b({0xE9}); x.rip(b + i * 32);                                       // jmp normal stub
+        put32(g_trace[i].ours + 1, (b + 0x800) - (g_trace[i].addr + 5));
+      }
     }
     DWORD old;
     VirtualProtect(b, 0x1000, PAGE_EXECUTE_READ, &old);

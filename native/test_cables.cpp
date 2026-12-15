@@ -172,6 +172,31 @@ int main(int argc, char** argv) {
     *reinterpret_cast<void**>(obj + 0x130) = cat;
     float got = (site[0] == 0xE8) ? stub(obj) : -1.0f;
     check("a traced call reaches the getter", got == want, std::to_string(got));
+    // The aim site's stub with its snapshot, called with the registers the game has there.
+    uint8_t* aim = base + 0x4DEB2EC;
+    memcpy(&rel, aim + 1, 4);
+    static const uint8_t thunk_code[] = {
+        0x53, 0x56, 0x57, 0x55, 0x41, 0x55, 0x48, 0x83, 0xEC, 0x20,        // push rbx,rsi,rdi,rbp,r13; sub rsp,20h
+        0x48, 0x8B, 0x1A, 0x48, 0x8B, 0x72, 0x08, 0x4C, 0x8B, 0x6A, 0x10,  // rbx,rsi,r13 from [rdx]
+        0x48, 0x8B, 0x6A, 0x18, 0x48, 0x8B, 0x7A, 0x20,                    // rbp,rdi
+        0x41, 0xFF, 0xD0,                                                  // call r8
+        0x48, 0x83, 0xC4, 0x20, 0x41, 0x5D, 0x5D, 0x5F, 0x5E, 0x5B, 0xC3}; // restore, ret
+    auto* thunk = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    memcpy(thunk, thunk_code, sizeof thunk_code);
+    alignas(16) static uint8_t frame[0x200] = {}, player[0x1000] = {}, carried[0x10] = {};
+    *reinterpret_cast<void**>(frame + 0xC8) = reinterpret_cast<void*>(0x1111);
+    *reinterpret_cast<void**>(player + 0x968) = reinterpret_cast<void*>(0x2222);
+    *reinterpret_cast<void**>(carried) = reinterpret_cast<void*>(0x3333);
+    void* regs[5] = {reinterpret_cast<void*>(0x4444), reinterpret_cast<void*>(0x5555), player, frame, carried};
+    auto run = reinterpret_cast<float (*)(void*, void**, void*)>(thunk);
+    float got2 = (aim[0] == 0xE8) ? run(obj, regs, aim + 5 + rel) : -1.0f;
+    check("the aim stub reaches the getter", got2 == want, std::to_string(got2));
+    r = call("cables_trace\treport");
+    char snap[200];
+    snprintf(snap, sizeof snap, "aim: rbx 4444 rsi 5555 player %llx hit 1111 input_owner 2222 carried 3333",
+             reinterpret_cast<unsigned long long>(player));
+    check("the aim snapshot", has(r, snap) && has(r, "exe+0x4DEB2EC calls 1 last"), r);
+    VirtualFree(thunk, 0, MEM_RELEASE);
     r = call("cables_trace\treport");
     char addr[32];
     snprintf(addr, sizeof addr, "calls 1 last %llx", reinterpret_cast<unsigned long long>(obj));

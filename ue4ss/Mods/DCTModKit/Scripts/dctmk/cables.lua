@@ -154,6 +154,29 @@ function cables.trace(mod_id, what)
       local n = tonumber(hex, 16)
       return "last " .. hex .. ((n and n ~= 0) and (" (" .. name_route(n) .. ")") or "")
     end)
+    -- The aim snapshot: name every address, also one that points a little into an object (an interface).
+    local head, aim = msg:match("^(.-)( | aim:.*)$")
+    if aim then
+      local objs = {}
+      for _, cls in ipairs({ "Actor", "DCTCableRouteComponent", "DCTCablePortComponent" }) do
+        for _, o in ipairs(FindAllOf(cls) or {}) do objs[#objs + 1] = { o:GetAddress(), o } end
+      end
+      aim = aim:gsub("(%w+) (%x%x%x%x%x+)", function(label, hex)
+        local n = tonumber(hex, 16)
+        if not n or n == 0 then return label .. " 0" end
+        local best, off
+        for _, e in ipairs(objs) do
+          local d = n - e[1]
+          if d >= 0 and d < 0x1000 and (not off or d < off) then best, off = e[2], d end
+        end
+        if not best then return label .. " " .. hex .. " (?)" end
+        local who = ue.full_name(best):match("([^%.:]+)$") or "?"
+        pcall(function() who = who .. " '" .. best.DeviceName:ToString() .. "'" end)
+        pcall(function() who = who .. " of '" .. best:GetOwner().DeviceName:ToString() .. "'" end)
+        return string.format("%s %s (%s%s)", label, hex, who, off > 0 and string.format(" +0x%x", off) or "")
+      end)
+      msg = head .. aim
+    end
   end
   return done ~= false, msg
 end
