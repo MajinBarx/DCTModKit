@@ -95,7 +95,9 @@ function tools.lua(args, ctx)
   local res = table.pack(xpcall(chunk, debug.traceback))
   local text = table.concat(out, "\n")
   if not res[1] then
-    error((text ~= "" and text .. "\n" or "") .. "error: " .. tostring(res[2]), 0)
+    -- Only the part of the traceback inside the code that was sent.
+    local msg = tostring(res[2]):gsub("\n%s*%[C%]: in function 'xpcall'.*$", "")
+    error((text ~= "" and text .. "\n" or "") .. "error: " .. msg, 0)
   end
   local vals = {}
   for i = 2, res.n do vals[#vals + 1] = mcp.describe(res[i]) end
