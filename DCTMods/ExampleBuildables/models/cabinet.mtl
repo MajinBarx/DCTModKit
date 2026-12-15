@@ -1,0 +1,6 @@
+newmtl Grey
+Kd 0.25 0.26 0.3
+newmtl Orange
+Kd 1.0 0.45 0.05
+newmtl GlowGreen
+Kd 0.1 1.0 0.2

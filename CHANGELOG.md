@@ -5,7 +5,9 @@
 - New buildables without code: `buildables/*.json` copies an existing buildable with its own name, description, price,
   refund, build menu tab, unlock level and picture. Placed objects get the new name
 - New: `DCT.buildable(id)` and `DCT.placed(id)` for the build definition and the placed objects of a new buildable
-- New example mod ExampleBuildables (disabled)
+- Own 3D models: `"model"` in `buildables/*.json` and `DCT.mesh` draw Wavefront OBJ files with their colours on placed
+  objects and the build ghost. Guide: [docs/models.md](docs/models.md)
+- New example mod ExampleBuildables (disabled): a fiber cabinet with its own model and picture
 - New guide: [docs/coop.md](docs/coop.md) explains how to write mods for co-op
 
 ## v0.5.4 – 2026-12-14

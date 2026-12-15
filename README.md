@@ -189,13 +189,14 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 | `refund` | Optional share of the price you get back when you remove it, from `0` to `1`. Default: as `base` |
 | `unlock_level` | Optional company level from which it can be built. Without it, it can be built from the start |
 | `picture` | Optional `.png` or `.jpg` in the mod folder for the card in the build menu, best square. Default: the picture of `base` |
+| `model` | Optional own 3D model, an `.obj` file in the mod folder. See [Own 3D models](docs/models.md) |
 
 - The buildable shows up in the build menu right after its base.
 - Placed objects get the new name. `DCT.placed(id)` returns them, and `DCT.buildable(id)` returns the build definition.
 - **Saves:** placed objects are stored with the new buildable. If a save is loaded without the mod, they are gone, and once
   the game saves, they are lost for good, also their cables. Tell players to back up their saves before they remove the mod.
 - Buildables are created at game start, so changes to `buildables/*.json` need a restart. Ctrl+F9 shows the state of every buildable.
-- Tested in single player with a copy of the Network switch 8: menu, price, unlock level, picture, name, save and load.
+- Tested in single player with a copy of the Network switch 8: menu, price, unlock level, picture, model, name, save and load.
   `category` and `refund` are not tested in game yet, and co-op is untested. Buildables ignore `multiplayer`, so everyone in the
   session should use the same mod version.
 
@@ -228,6 +229,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.game_state()`, `DCT.player()`, `DCT.world()` | Game state, the player at this PC, and the current world. `nil` if there is none, e.g. in the main menu. Ask again after a load instead of keeping them |
 | `DCT.deliveries()` | Supply orders on their way (see Deliveries below) |
 | `DCT.buildable(id)`, `DCT.placed(id)` | Build definition and placed objects of a new buildable, see [New buildables](#new-buildables-buildablesjson) |
+| `DCT.mesh.load`, `apply`, `look_of` | Own 3D models from OBJ files, see [Own 3D models](docs/models.md) |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
@@ -418,13 +420,14 @@ Values the game reads only once when a save is loaded take effect on the next lo
   Enable it by removing `-ExampleTweaks` from `load_order.txt`.
 - **ExampleParts** (disabled): adds a 512 GB RAM module. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ExampleDll** (disabled): calls C++ functions in its own DLL. Comes as source code, see [DLL mods](#dll-mods-dlldll-experimental).
-- **ExampleBuildables** (disabled): adds a fiber switch to the build menu. Enable it by setting `"enabled": true` in its `mod.json`.
+- **ExampleBuildables** (disabled): adds a fiber cabinet with its own 3D model and picture to the build menu. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ExampleMenu** (disabled): a small menu in the look of the game, opens with Home. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ModKitSelfTest** (disabled): developer test for `DCT.hook` and `all:` targets; Ctrl+F5 prints a report.
 
 ## Limitations
 
-- No new 3D models. New hardware parts and buildables are copies of existing ones and look like them. The game's paks are encrypted and signed, and this
+- New buildables can have their own 3D model ([docs/models.md](docs/models.md)), but no textures, and the collision of their base.
+  New hardware parts look like their base. The game's paks are encrypted and signed, and this
   project deliberately does not work around that protection.
 - Lua code and DLLs are loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for parts and buildables, restart the game. For code, restart the game or use
   UE4SS' own "restart all mods" feature.

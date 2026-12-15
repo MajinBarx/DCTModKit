@@ -1,0 +1,82 @@
+# Own 3D models
+
+Placed objects can look different from the game's own models: the ModKit reads a Wavefront OBJ file from your mod and
+draws it in place of the object's meshes. Needs `"min_modkit": "0.6.0"`.
+
+## Status
+
+| Part | State |
+|---|---|
+| Model on placed objects | Works in game |
+| Model on the build ghost | Works in game |
+| Colours from the `.mtl` file | Works in game |
+| Showing and hiding groups | Works in game |
+| `glow` materials (LEDs) | Coloured in game, not really glowing |
+| Co-op | Not tested |
+
+## The file
+
+Export from Blender (or any other program) as **Wavefront OBJ** with its `.mtl` file:
+
+- Y up and metres, as Blender writes it by default. The origin of the file is the origin of the object, usually the
+  middle of its floor.
+- Each material becomes one colour: its `Kd` value in the `.mtl` file. Textures are not used. Faces look flat, like the
+  game's own low-poly models.
+- Names of objects or groups (`o` / `g`) are the groups you can show and hide.
+- Materials whose name starts with `glow` get the object's own LED material in their colour.
+- At most 60,000 triangles.
+
+```
+MyMod/
+  models/cabinet.obj
+  models/cabinet.mtl
+```
+
+## For a new buildable
+
+```json
+{ "buildables": [ { "id": "FiberCabinet", "base": "NetworkSwitch8", "name": "Fiber cabinet",
+    "model": { "file": "models/cabinet.obj", "keep": ["StatusLed"] } } ] }
+```
+
+| Field of `model` | Meaning |
+|---|---|
+| `file` | Required. The `.obj` file in the mod folder. `"model": "models/cabinet.obj"` is short for `{ "file": ... }` |
+| `up` | `"y"` (default) or `"z"` if the file is Z-up |
+| `scale` | Units of the file in centimetres. Default `100`: the file is in metres |
+| `flip` | `true` if the model looks inside out |
+| `keep` | Names of the object's own parts that stay visible, e.g. `["StatusLed", "Screen"]` |
+
+Placed objects and the ghost while placing show the model. The object's own meshes, its screen and its texts are hidden,
+except those in `keep`. Collision and the place where cables plug in stay as they are on the base: the model only
+changes the look.
+
+## From Lua
+
+```lua
+local model = DCT.mesh.load("models/cabinet.obj")          -- at load time; errors if the file is bad
+DCT.on("game_ready", function()
+  for _, actor in ipairs(DCT.placed("FiberCabinet")) do
+    local look = DCT.mesh.look_of(actor)                    -- the model a buildable gave it, or nil
+    if look then look:show("door", false) end
+  end
+end)
+```
+
+| Function | |
+|---|---|
+| `DCT.mesh.load(file, opts)` | Reads an OBJ file of the mod. `opts`: `up`, `scale`, `flip` as above |
+| `DCT.mesh.apply(actor, model, opts)` | Puts a model on any object and returns its look. `opts.keep`: parts that stay visible |
+| `DCT.mesh.look_of(actor)` | The look of an object, or `nil` |
+| `look:groups()` | Names of the groups |
+| `look:show(group, on)` | Shows or hides a group |
+| `look:remove()` | Removes the model and shows the object's own meshes again |
+
+The game builds objects again when a save is loaded, so looks from `DCT.mesh.apply` are gone after a load. Apply them
+again in `game_ready`. Models of new buildables come back by themselves.
+
+## What is missing
+
+- Real glow: the LED material of the game has only a colour value, so `glow` parts are coloured but don't shine.
+- Collision and the build footprint of the model: placing and aiming use the shape of the base.
+- Textures.
