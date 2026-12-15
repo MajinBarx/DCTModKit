@@ -6,6 +6,7 @@ local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
 local patches = require("dctmk.patches")
 local parts = require("dctmk.parts")
+local buildables = require("dctmk.buildables")
 local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
 local ui = require("dctmk.ui")
@@ -164,6 +165,17 @@ local function load_parts(m)
   end
 end
 
+-- Data: buildables/*.json (new buildables). Only read at game start.
+local function load_buildables(m)
+  local dir = util.join(m.dir, "buildables")
+  for _, f in ipairs(util.list_dir(dir, "file")) do
+    if f:lower():match("%.json$") then
+      local ok, e = pcall(buildables.load_file, m.id, util.join(dir, f), json)
+      if not ok then util.err("[%s] %s: %s", m.id, f, tostring(e)) end
+    end
+  end
+end
+
 local function load_mod(m)
   local reason = check_requirements(m)
   if reason then m.state = "failed"; m.error = reason; return end
@@ -195,6 +207,7 @@ local function load_mod(m)
   end
   load_patches(m)
   load_parts(m)
+  load_buildables(m)
   m.state = "loaded"
 end
 
@@ -260,6 +273,7 @@ function kit.reapply(reason)
   -- New parts are copies of untouched originals, so tweaks have to be off while they are made.
   tweaks.revert()
   util.try("new parts", parts.ensure)
+  util.try("new buildables", buildables.ensure)
   local s = tweaks.reapply()
   util.log("tweaks (%s): %d applied, %d failed, %d waiting for content, %d skipped (no authority)",
     reason, s.applied, s.failed, s.pending, s.skipped)
@@ -274,21 +288,31 @@ function kit.request_reapply()
   ue.delay(200, function() kit.reapply("lua") end)
 end
 
--- New parts must exist before a save is loaded, so they are created in the main menu.
+-- New parts and buildables must exist before a save is loaded, so they are created in the main menu.
 local PART_TRIES = 120
+local function waiting() return parts.waiting() or buildables.waiting() end
 function kit.wait_for_parts()
-  if not parts.waiting() then return end
+  if not waiting() then return end
   local tries = 0
   ue.loop(1000, function()
     tries = tries + 1
     -- A player controller shows that the engine is up and the menu is open.
     if tries >= 2 and ue.find_first("PlayerController") then
-      local ok, ready = util.try("loading the hardware catalog", parts.load_catalog)
-      if ok and ready then kit.reapply("new parts") end
+      local ready = true
+      if parts.waiting() then
+        local ok, r = util.try("loading the hardware catalog", parts.load_catalog)
+        ready = ok and r
+      end
+      if buildables.waiting() then
+        local ok, r = util.try("loading the build catalog", buildables.load_catalog)
+        ready = ready and ok and r
+      end
+      if ready then kit.reapply("new parts") end
     end
-    if not parts.waiting() then return true end
+    if not waiting() then return true end
     if tries >= PART_TRIES then
-      util.err("new parts were not added: the game's hardware catalog was not found")
+      if parts.waiting() then util.err("new parts were not added: the game's hardware catalog was not found") end
+      if buildables.waiting() then util.err("new buildables were not added: the game's build catalog was not found") end
       return true
     end
   end)
@@ -327,6 +351,7 @@ function kit.status_text()
   for _, l in ipairs(patches.status_lines()) do lines[#lines + 1] = l end
   for _, l in ipairs(dlls.status_lines()) do lines[#lines + 1] = l end
   for _, l in ipairs(parts.status_lines()) do lines[#lines + 1] = l end
+  for _, l in ipairs(buildables.status_lines()) do lines[#lines + 1] = l end
   return table.concat(lines, "\n")
 end
 

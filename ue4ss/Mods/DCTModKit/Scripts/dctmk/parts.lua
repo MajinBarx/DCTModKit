@@ -101,7 +101,7 @@ local function find_row(rows, id)
 end
 
 -- Writes a text of a copy. The original must keep its own.
-local function set_text(copy, original, field, value)
+function parts.set_text(copy, original, field, value)
   local before = text(original[field])
   ue.set_path(copy, field, value)
   if text(original[field]) ~= before then
@@ -112,7 +112,8 @@ end
 
 -- Between two maps the game drops its catalog and loads it again without our rows. Parts of a
 -- save would then be created before the rows are back. A list that is never collected holds it.
-local function keep(catalog, outer)
+-- New buildables use it for the build catalog and the progression too.
+function parts.keep(catalog, outer)
   if not ue.is_valid(parts.keeper) then
     -- It is still there after UE4SS restarted its mods.
     parts.keeper = ue.find_object(ue.short_name(outer) .. ".DCTModKit_Keep")
@@ -135,8 +136,8 @@ local function create_definition(e, base)
   local def = ue.find_object(path)
   if def then return def end
   def = ue.construct(base:GetClass(), package, "DA_Part_" .. e.id, FLAGS, base)
-  set_text(def, base, "DisplayName", e.name)
-  set_text(def, base, "Description", e.description)
+  parts.set_text(def, base, "DisplayName", e.name)
+  parts.set_text(def, base, "Description", e.description)
   if e.price then def.Cost = e.price end
   if not ue.find_object(path) then error("the new part can't be found as " .. path, 0) end
   return def
@@ -163,7 +164,7 @@ local function create(e, catalog)
   for k in pairs(e.set) do ue.get_path(rows[src], k) end
   if e.short_name then ue.get_path(rows[src], "ShortName") end
   local def = create_definition(e, base)
-  keep(catalog, base:GetOuter())
+  parts.keep(catalog, base:GetOuter())
 
   -- First grow the list, then copy: growing can move it, and a reference taken before would dangle.
   local n = #rows
@@ -175,8 +176,8 @@ local function create(e, catalog)
   row.BuildDefinition = def
   if e.price then row.Price = e.price end
   for k, v in pairs(e.set) do ue.set_path(row, k, v) end
-  set_text(row, original, "DisplayName", e.name)
-  if e.short_name then set_text(row, original, "ShortName", e.short_name) end
+  parts.set_text(row, original, "DisplayName", e.name)
+  if e.short_name then parts.set_text(row, original, "ShortName", e.short_name) end
 end
 
 -- True while there are parts that still have to be created.

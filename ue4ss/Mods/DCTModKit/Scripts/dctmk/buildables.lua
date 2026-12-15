@@ -1,0 +1,243 @@
+-- New buildables: buildables/*.json of a mod.
+--
+--   { "buildables": [ { "id": "FiberCabinet", "base": "NetworkSwitch8", "name": "Fiber cabinet",
+--                       "description": "...", "price": 4500, "category": "Cable management",
+--                       "unlock_level": 4 } ] }
+--
+-- A new buildable is a copy of an existing build definition in memory, added to the game's build
+-- catalog right after its base. It places the same actor as its base.
+local util = require("dctmk.util")
+local ue = require("dctmk.ue")
+local parts = require("dctmk.parts")
+
+local buildables = {
+  entries = {},   -- { mod, id, base, name, description, price, refund, category, unlock_level, state, error }
+  by_id = {},
+}
+
+buildables.CATALOG = "/Game/DCT/Data/DA_DCT_BuildCatalog.DA_DCT_BuildCatalog"
+buildables.PROGRESSION = "/Game/DCT/Data/DA_DCT_Progression.DA_DCT_Progression"
+local DATA = "/Game/DCT/Data/DA_Build_"
+local KSL = "/Script/Engine.Default__KismetSystemLibrary"
+
+-- RF_Public | RF_Standalone | RF_MarkAsRootSet: findable by path, never garbage collected.
+local FLAGS = 0x1 | 0x2 | 0x80
+local MAX_LEVEL = 99
+
+-- Loading -----------------------------------------------------------------------
+
+local function check_text(v, what)
+  if type(v) ~= "string" or util.trim(v) == "" then error("'" .. what .. "' must be a text", 0) end
+  return v
+end
+
+local function check_number(v, what, low, high, whole)
+  if type(v) ~= "number" or v ~= v or v < low or v > high then
+    error("'" .. what .. "' must be a number from " .. low .. " to " .. high, 0)
+  end
+  if whole then v = math.tointeger(v) or error("'" .. what .. "' must be a whole number", 0) end
+  return v
+end
+
+local function parse(mod, b)
+  if type(b) ~= "table" then error("must be an object", 0) end
+  for _, key in ipairs({ "id", "base" }) do
+    if type(b[key]) ~= "string" or not b[key]:match("^%a[%w_]*$") then
+      error("'" .. key .. "' must look like \"FiberCabinet\" (letters, digits and _)", 0)
+    end
+  end
+  local e = { mod = mod, id = b.id, base = b.base, state = "waiting" }
+  e.name = check_text(b.name, "name")
+  e.description = b.description ~= nil and check_text(b.description, "description") or nil
+  if b.category ~= nil then e.category = check_text(b.category, "category") end
+  if b.price ~= nil then e.price = check_number(b.price, "price", 0, 1e12, true) end
+  if b.refund ~= nil then e.refund = check_number(b.refund, "refund", 0, 1) end
+  if b.unlock_level ~= nil then e.unlock_level = check_number(b.unlock_level, "unlock_level", 1, MAX_LEVEL, true) end
+  return e
+end
+
+function buildables.load_file(mod, path, json)
+  local data = json.decode(util.read_file(path) or error("cannot read file", 0))
+  if type(data) ~= "table" or type(data.buildables) ~= "table" or #data.buildables == 0 then
+    error("needs a non-empty 'buildables' list", 0)
+  end
+  local n = 0
+  for i, b in ipairs(data.buildables) do
+    local ok, e = pcall(parse, mod, b)
+    if not ok then
+      util.err("[%s] %s, buildable #%d: %s", mod, path, i, tostring(e))
+    elseif buildables.by_id[e.id:lower()] then
+      util.err("[%s] buildable '%s' is already added by mod '%s' (ignored)", mod, e.id, buildables.by_id[e.id:lower()].mod)
+    else
+      buildables.entries[#buildables.entries + 1] = e
+      buildables.by_id[e.id:lower()] = e
+      n = n + 1
+    end
+  end
+  return n
+end
+
+-- Creating ----------------------------------------------------------------------
+
+local function same(a, b) return ue.is_valid(a) and ue.is_valid(b) and ue.full_name(a) == ue.full_name(b) end
+
+local function index_of(list, obj)
+  for i = 1, #list do
+    if same(list[i], obj) then return i end
+  end
+  return nil
+end
+
+-- The object a soft reference points at, if it is loaded.
+local function soft_target(soft)
+  local ksl = ue.find_object(KSL)
+  if not ksl then return nil end
+  local ok, o = pcall(function() return ksl:Conv_SoftObjectReferenceToObject(soft) end)
+  if ok and ue.is_valid(o) then return o end
+  return nil
+end
+
+local function unlock_row(rows, def)
+  for i = 1, #rows do
+    if same(soft_target(rows[i].Definition), def) then return i end
+  end
+  return nil
+end
+
+-- The level from which a buildable can be built. Without a row it can be built from the start.
+local function set_unlock(e, def)
+  local progression = ue.find_object(buildables.PROGRESSION) or error("the game's progression is not loaded", 0)
+  local rows = progression.BuildableUnlocks
+  local i = unlock_row(rows, def)
+  if not i then
+    local ksl = ue.find_object(KSL) or error("KismetSystemLibrary not found", 0)
+    local soft = ksl:Conv_ObjectToSoftObjectReference(def)
+    -- Check before writing: a wrong value in a soft reference would crash the game.
+    if ue.utype(soft) ~= "TSoftObjectPtrUserdata" or not same(soft_target(soft), def) then
+      error("can't make a reference to the new buildable (" .. ue.utype(soft) .. ")", 0)
+    end
+    if #rows == 0 or ue.utype(rows[1].Definition) ~= "TSoftObjectPtrUserdata" then
+      error("the game's unlock list looks different than expected", 0)
+    end
+    local n = #rows
+    local _ = rows[n + 1]
+    if #rows ~= n + 1 then error("the unlock list did not grow", 0) end
+    rows[n + 1] = rows[1]
+    rows[n + 1].Definition = soft
+    i = n + 1
+    if not same(soft_target(rows[i].Definition), def) then
+      rows[i].Level = rows[1].Level
+      error("the unlock row does not point to the new buildable", 0)
+    end
+    parts.keep(progression, def:GetOuter())
+  end
+  rows[i].Level = e.unlock_level
+end
+
+local function create_definition(e, base)
+  -- Same package as the original, like new parts.
+  local package = base:GetOuter()
+  local name = "DA_Build_" .. e.id
+  local path = package:GetFName():ToString() .. "." .. name
+  local def = ue.find_object(path)
+  if def then return def end
+  def = ue.construct(base:GetClass(), package, name, FLAGS, base)
+  parts.set_text(def, base, "DisplayName", e.name)
+  if e.description then parts.set_text(def, base, "Description", e.description) end
+  if e.category then parts.set_text(def, base, "MenuCategory", e.category) end
+  if e.price then def.Cost = e.price end
+  if e.refund then def.RefundFraction = e.refund end
+  if not ue.find_object(path) then error("the new buildable can't be found as " .. path, 0) end
+  return def
+end
+
+-- Puts def right after base, so it shows next to it in the build menu.
+local function insert_after(list, base_index, def)
+  local n = #list
+  local _ = list[n + 1]
+  if #list ~= n + 1 then error("the build catalog did not grow", 0) end
+  for i = n + 1, base_index + 2, -1 do list[i] = list[i - 1] end
+  list[base_index + 1] = def
+end
+
+local function create(e, catalog)
+  local list = catalog.Entries
+  local own = ue.find_object(DATA .. e.base .. ".DA_Build_" .. e.id)
+  if ue.find_object(DATA .. e.id .. ".DA_Build_" .. e.id) then
+    error("the game already has a buildable with this id", 0)
+  end
+  if own and index_of(list, own) then return own end   -- still there after UE4SS restarted its mods
+  local base = ue.find_object(DATA .. e.base .. ".DA_Build_" .. e.base)
+  local at = base and index_of(list, base)
+  if not at then error("the game has no buildable '" .. e.base .. "' in its build menu", 0) end
+  local def = create_definition(e, base)
+  parts.keep(catalog, base:GetOuter())
+  insert_after(list, at, def)
+  if list[at + 1] ~= nil and not same(list[at + 1], def) then error("the new buildable is not in the build catalog", 0) end
+  return def
+end
+
+-- True while there are buildables that still have to be created.
+function buildables.waiting()
+  for _, e in ipairs(buildables.entries) do
+    if e.state == "waiting" then return true end
+  end
+  return false
+end
+
+-- Loads the build catalog and the progression if the game has not done so yet.
+function buildables.load_catalog()
+  for _, path in ipairs({ buildables.CATALOG, buildables.PROGRESSION }) do
+    if not ue.find_object(path) then ue.load_asset(path) end
+  end
+  return ue.find_object(buildables.CATALOG) ~= nil
+end
+
+-- Creates every missing buildable. Tweaks must be reverted before, or a copy would inherit them.
+function buildables.ensure()
+  if #buildables.entries == 0 then return end
+  local catalog = ue.find_object(buildables.CATALOG)
+  if not catalog then return end
+  for _, e in ipairs(buildables.entries) do
+    if e.state ~= "failed" then
+      local ok, def = pcall(create, e, catalog)
+      if not ok then
+        e.state, e.error = "failed", tostring(def)
+        util.err("[%s] buildable '%s' not added: %s. Don't save a game that uses it.", e.mod, e.id, e.error)
+      else
+        e.def = def
+        if e.unlock_level and not e.unlock_done then
+          local uok, uerr = pcall(set_unlock, e, def)
+          e.unlock_done = true
+          if not uok then
+            e.unlock_error = tostring(uerr)
+            util.err("[%s] buildable '%s': unlock level not set, it can be built from the start: %s", e.mod, e.id, e.unlock_error)
+          end
+        end
+        if e.state == "waiting" then
+          e.state = "active"
+          util.log("[%s] new buildable %s '%s' (copy of %s)%s", e.mod, e.id, e.name, e.base,
+            e.unlock_level and not e.unlock_error and (", unlocked at level " .. e.unlock_level) or "")
+        end
+      end
+    end
+  end
+end
+
+-- The build definition of a new buildable, or nil.
+function buildables.definition(id)
+  local e = buildables.by_id[tostring(id):lower()]
+  if e and e.state == "active" and ue.is_valid(e.def) then return e.def end
+  return nil
+end
+
+function buildables.status_lines()
+  local out = {}
+  for _, e in ipairs(buildables.entries) do
+    local err = e.error or e.unlock_error
+    out[#out + 1] = string.format("  %-24s buildable %s: %s%s", e.mod, e.id, e.state, err and (" - " .. err) or "")
+  end
+  return out
+end
+
+return buildables

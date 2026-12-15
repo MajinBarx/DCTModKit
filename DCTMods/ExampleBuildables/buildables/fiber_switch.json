@@ -1,0 +1,15 @@
+{
+  // A new buildable is a copy of "base" with its own name, price and place in the build menu.
+  // It places the same object as its base. Never change the id later: saves refer to it.
+  "buildables": [
+    {
+      "id": "ExampleFiberSwitch",
+      "base": "NetworkSwitch8",
+      "name": "Fiber switch",
+      "description": "Network switch with an orange front. Works like the Network switch 8.",
+      "price": 900,
+      "refund": 0.75,
+      "unlock_level": 3
+    }
+  ]
+}

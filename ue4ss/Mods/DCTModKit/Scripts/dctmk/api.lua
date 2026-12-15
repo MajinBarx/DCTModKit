@@ -6,10 +6,11 @@ local events = require("dctmk.events")
 local tweaks = require("dctmk.tweaks")
 local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
+local buildables = require("dctmk.buildables")
 local ui = require("dctmk.ui")
 local json = require("dctmk.json")
 
-local api = { VERSION = "0.5.4" }
+local api = { VERSION = "0.6.0" }
 
 function api.create(mod, kit)
   local id = mod.id
@@ -94,6 +95,7 @@ function api.create(mod, kit)
   function DCT.game_state() return ue.find_current("DCTGameState") end
   DCT.player = ue.local_player
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
+  DCT.buildable = buildables.definition -- build definition of a new buildable from buildables/*.json
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.
   function DCT.tweak(entry)
