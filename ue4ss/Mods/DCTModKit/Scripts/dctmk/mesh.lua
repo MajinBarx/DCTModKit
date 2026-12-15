@@ -283,7 +283,7 @@ function Look:show(group, on)
   if not any then error("the model has no group '" .. tostring(group) .. "'", 2) end
 end
 
--- What the model replaces: meshes, and screens and texts that would float in the air.
+-- What the model replaces: meshes, and screens and texts that would float in the air. Cable ports always stay.
 local HIDE = { "/Script/Engine.StaticMeshComponent", "/Script/UMG.WidgetComponent", "/Script/Engine.TextRenderComponent" }
 
 -- Hides the actor's own visible parts, except those in keep. The game can add parts later
@@ -299,7 +299,8 @@ function Look:hide_originals()
   for _, class in ipairs(HIDE) do
     for _, c in ipairs(comps(self.actor, class)) do
       local name = ue.full_name(c)
-      if not keep[name] then
+      -- Cable ports stay: the cable tool only finds visible ports.
+      if not keep[name] and not name:match("^DCTCablePortComponent ") then
         local ok, vis = pcall(function() return c:IsVisible() end)
         if ok and vis then
           c:SetVisibility(false, false)
