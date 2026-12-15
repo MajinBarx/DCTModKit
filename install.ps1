@@ -19,6 +19,16 @@ if (-not (Test-Path (Join-Path $win64 'AITycoon-Win64-Shipping.exe'))) {
   throw "AITycoon-Win64-Shipping.exe not found below '$GamePath'. Is this the DataCenter Tycoon folder?"
 }
 
+# Windows locks the folder of a running program. The MCP server of the ModKit runs as long as an AI assistant
+# uses it, also without the game, so check before anything is deleted.
+$win64Full = [IO.Path]::GetFullPath($win64).TrimEnd('\') + '\'
+$running = @(Get-Process -Name 'dctmk_mcp' -ErrorAction SilentlyContinue | Where-Object {
+  $_.Path -and $_.Path.StartsWith($win64Full, [StringComparison]::OrdinalIgnoreCase)
+})
+if ($running.Count -gt 0) {
+  throw "dctmk_mcp.exe of this game is running ($($running.Count)x), started by an AI assistant such as Claude Code. Close the assistant (or switch its dctmk server off), then run this again. Nothing was changed."
+}
+
 function Get-ModsRoot {
   # For -Uninstall: UE4SS 4.x keeps its files in Win64\ue4ss, 3.x directly in Win64.
   $v4 = Join-Path $win64 'ue4ss'

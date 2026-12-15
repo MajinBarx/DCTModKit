@@ -30,6 +30,11 @@ To switch it off, write `off` into `mcp.txt` (or delete it) and restart the game
 and the assistant can change your running game, also your save once the game saves. Back up your saves, and switch
 it off when you play normally.
 
+**Updating the ModKit:** your assistant keeps `dctmk_mcp.exe` running as long as it is open, also without the game,
+and Windows does not let anyone replace or remove the ModKit folder while it runs. Close the assistant (or switch its
+`dctmk` server off) before you update, repair or remove the ModKit. `install.ps1` stops with a message and changes
+nothing while the server runs.
+
 ## Tools
 
 | Tool | What it does |
