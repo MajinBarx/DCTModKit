@@ -11,6 +11,7 @@ The game's encrypted content packages are **not** touched.
 - **Data mods without code:** change prices, delivery times, interest rates, staff behaviour, failure rates and
   1,000+ other values with a JSON file.
 - **New hardware parts without code:** add e.g. a 512 GB RAM module with a JSON file.
+- **New buildables without code:** add a copy of a buildable with its own name, price, picture and 3D model.
 - **Lua mods:** react to game events, hook game functions, add key binds and timers, read per-mod config files.
 - **Code patches (experimental):** change hard-coded rules in memory. Off until the player approves the mod.
 - **DLL mods (experimental):** call functions in your own DLL, written in C++ or another compiled language.
