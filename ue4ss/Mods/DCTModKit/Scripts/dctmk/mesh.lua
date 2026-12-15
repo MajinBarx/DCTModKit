@@ -269,8 +269,18 @@ function mesh.apply(actor, model, opts)
   if not ue.is_valid(comp) then error("can't add a mesh to " .. ue.full_name(actor), 0) end
   comp:SetCollisionEnabled(0)
 
+  -- UE 5: index, vertices, triangles, normals, UV0..UV3, colours, tangents, collision, sRGB.
+  local function sections()
+    for i, s in ipairs(model.sections) do
+      comp:CreateMeshSection_LinearColor(i - 1, s.vertices, s.triangles, s.normals, s.uvs, {}, {}, {}, s.colors, {}, false, false)
+    end
+  end
+  local ok, err = pcall(sections)
+  if not ok then
+    pcall(function() comp:K2_DestroyComponent(comp) end)
+    error(err, 0)
+  end
   for i, s in ipairs(model.sections) do
-    comp:CreateMeshSection_LinearColor(i - 1, s.vertices, s.triangles, s.normals, s.uvs, s.colors, {}, false)
     local m = s.glow and glow or material
     if opts.plain and opts.material then
       comp:SetMaterial(i - 1, opts.material)
