@@ -192,6 +192,7 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 | `picture` | Optional `.png` or `.jpg` in the mod folder for the card in the build menu, best square. Default: the picture of `base` |
 | `model` | Optional own 3D model, an `.obj` file in the mod folder. See [Own 3D models](docs/models.md) |
 | `max_cable_m` | Optional longest cable into this object in metres (1 to 1000). See [Longer cables](#longer-cables-experimental) |
+| `outputs` | Optional number of cable outputs (1 to 128) for a base with outputs, e.g. a switch. See [Extra cable outputs](#extra-cable-outputs) |
 
 - The buildable shows up in the build menu right after its base.
 - Placed objects get the new name. `DCT.placed(id)` returns them, and `DCT.buildable(id)` returns the build definition.
@@ -233,6 +234,8 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.buildable(id)`, `DCT.placed(id)` | Build definition and placed objects of a new buildable, see [New buildables](#new-buildables-buildablesjson) |
 | `DCT.mesh.load`, `apply`, `look_of` | Own 3D models from OBJ files, see [Own 3D models](docs/models.md) |
 | `DCT.cables.max_length(obj, m)`, `max_length_of(obj)` | Longer cable into one object, see [Longer cables](#longer-cables-experimental) |
+| `DCT.ports.add(obj, n, opts)`, `DCT.ports.count(obj)` | Extra cable outputs, see [Extra cable outputs](#extra-cable-outputs) |
+| `DCT.on_begin_play(fn)` | `fn(actor)` right after the BeginPlay of every actor, also while a save loads. Keep it short |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
@@ -282,7 +285,7 @@ DCT Launcher leaves it out when it packs a mod) or come from an older version wi
 top level is merged: a table in `config.json` replaces the whole default table. "Pack as ZIP" also leaves out files and
 folders that start with a dot, so an empty folder that only holds `.gitkeep` is not in the ZIP.
 
-**Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`,
+**Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`, `ports_restored(obj, id, at_load)`,
 `data_reloaded`, `spawn:<Class>(obj)`, `delivery_ordered(delivery)`, `delivery_arrived(delivery)`.
 
 **Deliveries** (ModKit 0.4.0 or newer, so set `"min_modkit": "0.4.0"`):
@@ -316,9 +319,28 @@ the ~60 `Server*` RPCs on `DCTPlayerController`, since every player action goes 
 
 **`all:` and `on_spawn` include subclasses:** `all:DCTServerRack` also hits storage racks
 (`BP_DCT_StorageRackS1`). `on_spawn` also fires for objects created while a save is loading, not only for newly
-built ones.
+built ones. Use the game's own class (`DCTDistributor`, `DCTServerRack`): with a blueprint class such as
+`BP_DCT_NetworkSwitch8_C`, `on_spawn` did not fire while a save loaded (game build 27393617).
 
 To find more function names, enable the header dump in `UE4SS-settings.ini` and press Ctrl+H / Ctrl+J in game.
+
+### Extra cable outputs
+
+Switches and other distributors can get more cable outputs than their model has. Needs `"min_modkit": "0.6.0"`.
+
+- In `buildables/*.json`: `"outputs": 30`. Every placed object of that buildable gets 30 outputs, also after loading.
+  The event `ports_restored(obj, id, at_load)` follows each time the ModKit gave an object its outputs.
+- From Lua: `DCT.ports.add(actor, 30)` gives an object 30 outputs in all and returns how many it added; it never removes
+  any. A new output is a copy of the last one (kind, socket, look, colour), 8 cm above the one before. With
+  `{ at = { {x=0, y=10, z=40}, ... } }` the new outputs go to these places (cm, relative to the object), with
+  `{ step = 12 }` they are stacked 12 cm apart. `DCT.ports.count(actor)` gives the number of outputs.
+
+**Loading:** the game does not save added outputs. When a save loads, it moves a cable on an added output down to the
+object's last own output, unless the outputs are there again right after the object's BeginPlay. Timers, `game_ready`
+and `on_spawn` are too late. For buildables with `"outputs"` the ModKit does this itself. A mod that adds outputs with
+`DCT.ports.add` must add them in `DCT.on_begin_play` and remember itself which objects get them. The object's place is
+a good key; its name changes with every game start. Measured with game build 27393617 in single player: the cable stays
+on output 14 after loading. Co-op is untested.
 
 ### Longer cables (experimental)
 
