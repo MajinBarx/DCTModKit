@@ -866,6 +866,9 @@ std::string cables_trace(const std::string& what, std::string& msg) {
   int32_t rel;
   memcpy(&rel, g_cable_sites[3].addr + 1, 4);
   uint8_t* getter = g_cable_sites[3].addr + 5 + rel;
+  // With the hooks on, the display site calls our stub: take the real getter from the data page.
+  if (g_cable_block && getter == g_cable_block + 0x200)
+    getter = *reinterpret_cast<uint8_t**>(g_cable_block + kData + kDGetter);
   if (what == "report") {
     if (!g_trace_block) { msg = "not on"; return ""; }
     msg = "";
