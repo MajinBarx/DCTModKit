@@ -854,6 +854,82 @@ std::string cables_peek(const std::string& addr, std::string& msg) {
   return "";
 }
 
+// Measuring (for development): every call of the game's cable length getter goes through a small stub that
+// counts it and remembers rcx (the object the getter was asked about). cables_trace on|off|report.
+struct TraceSite { uint8_t* addr; uint8_t orig[5]; uint8_t ours[5]; };
+std::vector<TraceSite> g_trace;
+uint8_t* g_trace_block = nullptr;
+
+std::string cables_trace(const std::string& what, std::string& msg) {
+  std::string e = cable_find();
+  if (!e.empty()) return e;
+  int32_t rel;
+  memcpy(&rel, g_cable_sites[3].addr + 1, 4);
+  uint8_t* getter = g_cable_sites[3].addr + 5 + rel;
+  if (what == "report") {
+    if (!g_trace_block) { msg = "not on"; return ""; }
+    msg = "";
+    for (size_t i = 0; i < g_trace.size(); ++i) {
+      auto* d = g_trace_block + 0x1000 + i * 16;
+      msg += fmt("%s%s calls %u last %llx", i ? "; " : "", rva(g_trace[i].addr).c_str(), *reinterpret_cast<uint32_t*>(d + 8),
+                 *reinterpret_cast<unsigned long long*>(d));
+    }
+    return "";
+  }
+  if (what == "off") {
+    size_t n = 0;
+    for (auto& t : g_trace)
+      if (!memcmp(t.addr, t.ours, 5) && write_code(t.addr, t.orig, 5).empty()) ++n;
+    msg = fmt("%zu calls restored", n);
+    return "";
+  }
+  if (what != "on") return "on, off or report";
+  if (g_trace.empty()) {
+    // Every "call getter" in the game's code, except our own display site.
+    auto* base = main_module();
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    auto* sec = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+      if (!(sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+      uint8_t* p = base + sec[i].VirtualAddress;
+      uint8_t* end = p + sec[i].Misc.VirtualSize - 5;
+      for (; p < end; ++p) {
+        if (*p != 0xE8) continue;
+        int32_t r;
+        memcpy(&r, p + 1, 4);
+        if (p + 5 + r != getter || p == g_cable_sites[3].addr) continue;
+        TraceSite t{p};
+        memcpy(t.orig, p, 5);
+        g_trace.push_back(t);
+        if (g_trace.size() == 32) break;
+      }
+    }
+    if (g_trace.empty()) return "no calls of the getter found";
+    uint8_t* b = alloc_near(g_trace.front().addr, g_trace.back().addr);
+    if (!b) return "no memory near the game";
+    // stub i at b + i*32:  mov [rip+seen],rcx ; lock inc dword [rip+count] ; jmp [rip+getter]
+    *reinterpret_cast<uint64_t*>(b + 0x1F00) = reinterpret_cast<uint64_t>(getter);
+    for (size_t i = 0; i < g_trace.size(); ++i) {
+      Emit em{b + i * 32};
+      uint8_t* d = b + 0x1000 + i * 16;
+      em.b({0x48, 0x89, 0x0D}); em.rip(d);
+      em.b({0xF0, 0xFF, 0x05}); em.rip(d + 8);
+      em.b({0xFF, 0x25}); em.rip(b + 0x1F00);
+      g_trace[i].ours[0] = 0xE8;
+      put32(g_trace[i].ours + 1, (b + i * 32) - (g_trace[i].addr + 5));
+    }
+    DWORD old;
+    VirtualProtect(b, 0x1000, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), b, 0x1000);
+    g_trace_block = b;
+  }
+  size_t n = 0;
+  for (auto& t : g_trace)
+    if (!memcmp(t.addr, t.orig, 5) && write_code(t.addr, t.ours, 5).empty()) ++n;
+  msg = fmt("%zu of %zu calls traced", n, g_trace.size());
+  return "";
+}
+
 std::string cables_probe(std::string& msg) {
   std::string e = cable_find();
   if (!e.empty()) return e;
@@ -932,6 +1008,8 @@ void run() {
       e = cables_on(a[1], msg);
     } else if (a[0] == "cables_peek" && a.size() == 2) {
       e = cables_peek(a[1], msg);
+    } else if (a[0] == "cables_trace" && a.size() == 2) {
+      e = cables_trace(a[1], msg);
     } else if (a[0] == "cables_off") {
       e = cables_off(msg);
 #ifdef DCTMK_TEST
