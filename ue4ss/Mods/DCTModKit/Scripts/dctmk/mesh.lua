@@ -164,7 +164,9 @@ end
 -- Putting a model on an object ---------------------------------------------------
 
 local function comps(actor, class)
-  local ok, list = pcall(function() return actor:K2_GetComponentsByClass(ue.find_object(class)) end)
+  local cls = ue.find_object(class)
+  if not cls then return {} end   -- without a class the engine would return every component
+  local ok, list = pcall(function() return actor:K2_GetComponentsByClass(cls) end)
   local out = {}
   if ok and list then
     for i = 1, #list do
@@ -204,6 +206,35 @@ local function glow_material(actor)
   return nil
 end
 
+-- Colour parameters of a material instance and how bright they are now.
+local function color_params(m)
+  local out = {}
+  pcall(function()
+    local list = m.VectorParameterValues
+    for i = 1, #list do
+      local v = list[i]
+      local name = v.ParameterInfo.Name:ToString()
+      local c = v.ParameterValue
+      out[#out + 1] = { name = name, peak = math.max(c.R, c.G, c.B, 1) }
+    end
+  end)
+  return out
+end
+
+-- A glowing copy of the LED material in the colour of the file. The LED is driven by colour
+-- parameters, so each of them gets the colour, as bright as the LED is now.
+local function glow_section(comp, index, glow, c)
+  local ok, mid = pcall(function() return comp:CreateDynamicMaterialInstance(index, glow, FName("None")) end)
+  if not ok or not ue.is_valid(mid) then comp:SetMaterial(index, glow); return end
+  local params = color_params(glow)
+  if #params == 0 then params = { { name = "Color", peak = 1 }, { name = "EmissiveColor", peak = 4 } } end
+  for _, p in ipairs(params) do
+    pcall(function()
+      mid:SetVectorParameterValue(FName(p.name), { R = c[1] * p.peak, G = c[2] * p.peak, B = c[3] * p.peak, A = 1 })
+    end)
+  end
+end
+
 local Look = {}
 Look.__index = Look
 
@@ -218,6 +249,35 @@ function Look:show(group, on)
     end
   end
   if not any then error("the model has no group '" .. tostring(group) .. "'", 2) end
+end
+
+-- What the model replaces: meshes, and screens and texts that would float in the air.
+local HIDE = { "/Script/Engine.StaticMeshComponent", "/Script/UMG.WidgetComponent", "/Script/Engine.TextRenderComponent" }
+
+-- Hides the actor's own visible parts, except those in keep. The game can add parts later
+-- (the build ghost does when it switches buildables), so this can be called again.
+function Look:hide_originals()
+  local keep, seen = {}, {}
+  for _, name in ipairs(self.keep) do
+    local ok, c = pcall(function() return self.actor[name] end)
+    if ok and ue.is_valid(c) then keep[ue.full_name(c)] = true end
+  end
+  for _, c in ipairs(self.hidden) do if ue.is_valid(c) then seen[ue.full_name(c)] = true end end
+  local n = 0
+  for _, class in ipairs(HIDE) do
+    for _, c in ipairs(comps(self.actor, class)) do
+      local name = ue.full_name(c)
+      if not keep[name] then
+        local ok, vis = pcall(function() return c:IsVisible() end)
+        if ok and vis then
+          c:SetVisibility(false, false)
+          if not seen[name] then self.hidden[#self.hidden + 1] = c; seen[name] = true end
+          n = n + 1
+        end
+      end
+    end
+  end
+  return n
 end
 
 -- Puts the actor's own meshes back and removes the model.
@@ -287,7 +347,9 @@ function mesh.apply(actor, model, opts)
     elseif m then
       -- Each material of the file gets the actor's material with its own colour.
       local c = model.colors[s.material]
-      if c and not s.glow then
+      if c and s.glow then
+        glow_section(comp, i - 1, m, c)
+      elseif c then
         local ok, mid = pcall(function() return comp:CreateDynamicMaterialInstance(i - 1, m, FName("None")) end)
         if ok and ue.is_valid(mid) then
           pcall(function() mid:SetVectorParameterValue(FName("Color"), { R = c[1], G = c[2], B = c[3], A = 1 }) end)
@@ -300,24 +362,9 @@ function mesh.apply(actor, model, opts)
     end
   end
 
-  local keep = {}
-  for _, name in ipairs(opts.keep or {}) do
-    local ok, c = pcall(function() return actor[name] end)
-    if ok and ue.is_valid(c) then keep[ue.full_name(c)] = true end
-  end
-  local hidden = {}
-  for _, c in ipairs(meshes) do
-    if not keep[ue.full_name(c)] then
-      local ok, vis = pcall(function() return c:IsVisible() end)
-      if ok and vis then
-        c:SetVisibility(false, false)
-        hidden[#hidden + 1] = c
-      end
-    end
-  end
-
-  local look = setmetatable({ actor = actor, model = model, component = comp, hidden = hidden,
+  local look = setmetatable({ actor = actor, model = model, component = comp, hidden = {}, keep = opts.keep or {},
     actor_key = key_of(actor) }, Look)
+  look:hide_originals()
   if look.actor_key then mesh.looks[look.actor_key] = look end
   return look
 end

@@ -436,6 +436,8 @@ function buildables.fix_preview()
       mesh.apply(preview, want.model, { material = preview.GhostMID, plain = true })
       return true
     end
+    -- The ghost makes new meshes when it changes, e.g. when it snaps to something.
+    if look.hide_originals then look:hide_originals() end
   elseif look then
     look:remove()
     return true
