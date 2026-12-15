@@ -235,6 +235,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.mesh.load`, `apply`, `look_of` | Own 3D models from OBJ files, see [Own 3D models](docs/models.md) |
 | `DCT.cables.max_length(obj, m)`, `max_length_of(obj)` | Longer cable into one object, see [Longer cables](#longer-cables-experimental) |
 | `DCT.ports.add(obj, n, opts)`, `DCT.ports.count(obj)` | Extra cable outputs, see [Extra cable outputs](#extra-cable-outputs) |
+| `DCT.test(name, fn)` | A test an AI assistant can run in the game, see [AI assistants (MCP)](docs/mcp.md) |
 | `DCT.on_begin_play(fn)` | `fn(actor)` right after the BeginPlay of every actor, also while a save loads. Keep it short |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
@@ -462,6 +463,12 @@ Publish the source code of your DLL, so that others can check it.
   events), `DCTPlatformSettings` (demand, prices), `DCTMiningSettings`, `DCTBotSettings`, `DCTMainframeSettings`
 
 Values the game reads only once when a save is loaded take effect on the next load.
+
+### AI assistants (MCP, developer tool)
+
+`dctmk_mcp.exe` in `ue4ss/Mods/DCTModKit/mcp` is an MCP server: an AI assistant such as Claude Code can look into the
+running game, run Lua there, start your mod's tests (`DCT.test`) and read the log. It is off until `DCTMods/mcp.txt`
+says `on`, and it only works on your own PC. Setup and tools: [docs/mcp.md](docs/mcp.md).
 
 ## Included example mods
 

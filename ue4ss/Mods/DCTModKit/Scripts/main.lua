@@ -38,6 +38,19 @@ util.try("code patches", patches.init, util.join(script_dir, "native"), mods_dir
 util.try("loading mods", kit.load_all, mods_dir)
 util.try("wiring game events", kit.wire_game)
 
+-- MCP bridge for AI assistants, only with DCTMods/mcp.txt saying "on".
+local mcp = require("dctmk.mcp")
+if mcp.enabled(mods_dir) then
+  local dct
+  util.try("MCP bridge", mcp.start, mods_dir, {
+    kit = kit, version = api.VERSION,
+    dct = function()
+      dct = dct or api.create({ id = "MCP", name = "MCP", version = api.VERSION, dir = util.join(mods_dir, "_mcp") }, kit)
+      return dct
+    end,
+  })
+end
+
 local function bind(key, fn)
   util.try("key " .. key, ue.bind_key, key, { "CONTROL" }, function()
     ue.in_game_thread(function() util.try("Ctrl+" .. key, fn) end)

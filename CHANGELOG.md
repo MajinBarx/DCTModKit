@@ -15,6 +15,9 @@
 - Extra cable outputs: `"outputs"` in `buildables/*.json` and `DCT.ports.add` / `DCT.ports.count`. The ModKit gives
   buildables their outputs back while a save loads, early enough that cables stay on them, and sends `ports_restored`
 - New: `DCT.on_begin_play(fn)` runs right after the BeginPlay of every actor, also while a save loads
+- New (developer tool, off by default): `dctmk_mcp.exe`, an MCP server for AI assistants such as Claude Code. With
+  `on` in `DCTMods/mcp.txt` they can look into the running game, run Lua there, start the tests of mods
+  (`DCT.test`) and read the log. Guide: [docs/mcp.md](docs/mcp.md)
 - New guide: [docs/coop.md](docs/coop.md) explains how to write mods for co-op
 
 ## v0.5.4 – 2026-12-14

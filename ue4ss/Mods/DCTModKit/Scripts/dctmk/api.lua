@@ -12,6 +12,7 @@ local cables = require("dctmk.cables")
 local ports = require("dctmk.ports")
 local ui = require("dctmk.ui")
 local json = require("dctmk.json")
+local mcp = require("dctmk.mcp")
 
 local api = { VERSION = "0.6.0" }
 
@@ -107,6 +108,10 @@ function api.create(mod, kit)
     add = ports.add,       -- DCT.ports.add(device, total, { at = { {x=,y=,z=}, ... }, step = 8 })
     count = ports.count,   -- outputs of a device, or nil
   }
+  -- A test the MCP server (dctmk_mcp.exe) can run in the game: fn(check), check.ok(cond, msg),
+  -- check.equal(got, want, msg), check.note(msg). An error fails the test.
+  function DCT.test(name, fn) mcp.add_test(id, name, fn) end
+
   -- fn(actor) right after the BeginPlay of every actor (also while a save loads). Keep it short.
   function DCT.on_begin_play(fn)
     return ue.on_begin_play(function(actor)

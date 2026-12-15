@@ -8,3 +8,6 @@ native/build/
 ue4ss/Mods/DCTModKit/Scripts/native/*.txt
 # Built by DCTMods/ExampleDll/src/build.ps1
 DCTMods/ExampleDll/dll/
+# MCP bridge files and its switch (per player)
+DCTMods/_mcp/
+DCTMods/mcp.txt
