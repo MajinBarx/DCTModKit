@@ -53,6 +53,7 @@ DataCenter Tycoon/
       config.json           # optional: settings for players
       tweaks/*.json         # optional: value changes without code
       parts/*.json          # optional: new hardware parts without code
+      buildables/*.json     # optional: new buildables without code
       patches/*.json        # optional: code patches (experimental)
       dll/*.dll             # optional: your own DLLs (experimental)
 ```
@@ -155,6 +156,49 @@ A new part is a copy of an existing one with its own name, price and values. Nee
 - Tweaks with a fitting target or wildcard also change the build price (`Cost`) of new parts.
 - Tested with RAM in single player. Other part types and co-op are untested. Parts ignore `multiplayer`, so everyone in the session should use the same mod version.
 
+### New buildables: buildables/*.json
+
+A new buildable is a copy of an existing one with its own name, price, picture and place in the build menu. It places the
+same object as its base. Needs `"min_modkit": "0.6.0"`.
+
+```json
+{
+  "buildables": [
+    {
+      "id": "FiberSwitch",
+      "base": "NetworkSwitch8",
+      "name": "Fiber switch",
+      "description": "Works like the Network switch 8.",
+      "price": 900,
+      "refund": 0.75,
+      "unlock_level": 3,
+      "picture": "picture.png"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Required. Unique: letters, digits and `_`. Never change it after a release, because saves refer to it |
+| `base` | Required. The buildable to copy: the name after `DA_Build_`, e.g. `NetworkSwitch8` for `DA_Build_NetworkSwitch8`. The names are in `DCTMods/_dump/assets.json` (Ctrl+F8) |
+| `name` | Required. Name in the build menu and of placed objects |
+| `description` | Optional. Default: the description of `base` |
+| `category` | Optional tab of the build menu, e.g. `Cable management`. Default: the tab of `base` |
+| `price` | Optional whole number. Default: the price of `base` |
+| `refund` | Optional share of the price you get back when you remove it, from `0` to `1`. Default: as `base` |
+| `unlock_level` | Optional company level from which it can be built. Without it, it can be built from the start |
+| `picture` | Optional `.png` or `.jpg` in the mod folder for the card in the build menu, best square. Default: the picture of `base` |
+
+- The buildable shows up in the build menu right after its base.
+- Placed objects get the new name. `DCT.placed(id)` returns them, and `DCT.buildable(id)` returns the build definition.
+- **Saves:** placed objects are stored with the new buildable. If a save is loaded without the mod, they are gone, and once
+  the game saves, they are lost for good, also their cables. Tell players to back up their saves before they remove the mod.
+- Buildables are created at game start, so changes to `buildables/*.json` need a restart. Ctrl+F9 shows the state of every buildable.
+- Tested in single player with a copy of the Network switch 8: menu, price, unlock level, picture, name, save and load.
+  `category` and `refund` are not tested in game yet, and co-op is untested. Buildables ignore `multiplayer`, so everyone in the
+  session should use the same mod version.
+
 ### Code mods: main.lua
 
 Every mod gets its own `DCT` object. Errors in one mod are logged and never stop the others.
@@ -183,6 +227,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.value(v)` | FString/FName/FText → Lua string |
 | `DCT.game_state()`, `DCT.player()`, `DCT.world()` | Game state, the player at this PC, and the current world. `nil` if there is none, e.g. in the main menu. Ask again after a load instead of keeping them |
 | `DCT.deliveries()` | Supply orders on their way (see Deliveries below) |
+| `DCT.buildable(id)`, `DCT.placed(id)` | Build definition and placed objects of a new buildable, see [New buildables](#new-buildables-buildablesjson) |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
@@ -373,18 +418,19 @@ Values the game reads only once when a save is loaded take effect on the next lo
   Enable it by removing `-ExampleTweaks` from `load_order.txt`.
 - **ExampleParts** (disabled): adds a 512 GB RAM module. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ExampleDll** (disabled): calls C++ functions in its own DLL. Comes as source code, see [DLL mods](#dll-mods-dlldll-experimental).
+- **ExampleBuildables** (disabled): adds a fiber switch to the build menu. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ExampleMenu** (disabled): a small menu in the look of the game, opens with Home. Enable it by setting `"enabled": true` in its `mod.json`.
 - **ModKitSelfTest** (disabled): developer test for `DCT.hook` and `all:` targets; Ctrl+F5 prints a report.
 
 ## Limitations
 
-- No new 3D models or textures, and no new buildables except hardware parts. The game's paks are encrypted and signed, and this
+- No new 3D models. New hardware parts and buildables are copies of existing ones and look like them. The game's paks are encrypted and signed, and this
   project deliberately does not work around that protection.
-- Lua code and DLLs are loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for parts, restart the game. For code, restart the game or use
+- Lua code and DLLs are loaded at game start. Hot reload covers `tweaks/*.json` and `patches/*.json`; for parts and buildables, restart the game. For code, restart the game or use
   UE4SS' own "restart all mods" feature.
 - Game updates may rename properties. Missing paths are logged and skipped; they do not crash the game.
 - Code patches can stop matching after a game update. They are then skipped and the reason is logged.
-- Co-op: the ModKit does not compare or share the mods of the players. Tweaks, parts, code patches, DLL mods and `DCT.ui` are untested in
+- Co-op: the ModKit does not compare or share the mods of the players. Tweaks, parts, buildables, code patches, DLL mods and `DCT.ui` are untested in
   co-op. Only use mods that change the game when everyone in the session agrees, and use the same versions. See [docs/coop.md](docs/coop.md).
 
 ## Requirements
