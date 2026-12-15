@@ -433,7 +433,8 @@ function buildables.fix_preview()
   local look = mesh.look_of(preview)
   if want then
     if not look or look.model ~= want.model then
-      mesh.apply(preview, want.model, { material = preview.GhostMID, plain = true })
+      -- The grid and the snap markers help to place it, so they stay.
+      mesh.apply(preview, want.model, { material = preview.GhostMID, plain = true, keep = { "GridPlane", "SnapMarkers" } })
       return true
     end
     -- The ghost makes new meshes when it changes, e.g. when it snaps to something.
