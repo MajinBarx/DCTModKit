@@ -10,6 +10,7 @@ local util = require("dctmk.util")
 local ue = require("dctmk.ue")
 local parts = require("dctmk.parts")
 local mesh = require("dctmk.mesh")
+local cables = require("dctmk.cables")
 
 local buildables = {
   entries = {},   -- { mod, id, base, name, description, price, refund, category, unlock_level, state, error }
@@ -56,6 +57,10 @@ local function parse(mod, b, mod_dir)
   if b.price ~= nil then e.price = check_number(b.price, "price", 0, 1e12, true) end
   if b.refund ~= nil then e.refund = check_number(b.refund, "refund", 0, 1) end
   if b.unlock_level ~= nil then e.unlock_level = check_number(b.unlock_level, "unlock_level", 1, MAX_LEVEL, true) end
+  if b.max_cable_m ~= nil then
+    e.max_cable_m = check_number(b.max_cable_m, "max_cable_m", 1, 1000, true)
+    cables.users[mod] = true
+  end
   if b.picture ~= nil then
     local f = check_text(b.picture, "picture"):gsub("\\", "/")
     if f:find("..", 1, true) or f:match("^/") or f:match("^%a:") or not f:lower():match("%.png$") and not f:lower():match("%.jpe?g$") then
@@ -388,6 +393,17 @@ function buildables.fix_names()
     local ok, now = pcall(function() return actor.DeviceName:ToString() end)
     if ok and now ~= e.name then
       actor.DeviceName = FText(e.name)
+      fixed = fixed + 1
+    end
+    if e.max_cable_m and not e.cable_error and cables.max_length_of(actor) ~= e.max_cable_m then
+      local cok, done, why = pcall(cables.max_length, e.mod, actor, e.max_cable_m)
+      if cok and not done and why and not why:find("code_patches.txt", 1, true) then
+        e.cable_error = why
+        util.err("[%s] buildable '%s': longer cable not set: %s", e.mod, e.id, why)
+      elseif not cok then
+        e.cable_error = tostring(done)
+        util.err("[%s] buildable '%s': longer cable not set: %s", e.mod, e.id, e.cable_error)
+      end
       fixed = fixed + 1
     end
     if e.model and not mesh.look_of(actor) then

@@ -191,6 +191,7 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 | `unlock_level` | Optional company level from which it can be built. Without it, it can be built from the start |
 | `picture` | Optional `.png` or `.jpg` in the mod folder for the card in the build menu, best square. Default: the picture of `base` |
 | `model` | Optional own 3D model, an `.obj` file in the mod folder. See [Own 3D models](docs/models.md) |
+| `max_cable_m` | Optional longest cable into this object in metres (1 to 1000). See [Longer cables](#longer-cables-experimental) |
 
 - The buildable shows up in the build menu right after its base.
 - Placed objects get the new name. `DCT.placed(id)` returns them, and `DCT.buildable(id)` returns the build definition.
@@ -231,6 +232,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.deliveries()` | Supply orders on their way (see Deliveries below) |
 | `DCT.buildable(id)`, `DCT.placed(id)` | Build definition and placed objects of a new buildable, see [New buildables](#new-buildables-buildablesjson) |
 | `DCT.mesh.load`, `apply`, `look_of` | Own 3D models from OBJ files, see [Own 3D models](docs/models.md) |
+| `DCT.cables.max_length(obj, m)`, `max_length_of(obj)` | Longer cable into one object, see [Longer cables](#longer-cables-experimental) |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
@@ -317,6 +319,28 @@ the ~60 `Server*` RPCs on `DCTPlayerController`, since every player action goes 
 built ones.
 
 To find more function names, enable the header dump in `UE4SS-settings.ini` and press Ctrl+H / Ctrl+J in game.
+
+### Longer cables (experimental)
+
+The game allows 20 m per cable (or what `MaxCableLength` says). A mod can give single objects a longer maximum for
+the cable that feeds them, for example a fiber uplink of 60 m. Needs `"min_modkit": "0.6.0"`.
+
+- In `buildables/*.json`: `"max_cable_m": 60`. Every placed object of that buildable gets it, also after loading.
+- From Lua: `DCT.cables.max_length(actor, 60)` returns `true`, or `false` and the reason. `nil` removes it again.
+  `DCT.cables.max_length_of(actor)` gives the value or `nil`.
+
+The value is a tag `DCTMK_MaxCable_60` on the object's `InputRoute`. The ModKit's native helper changes the four
+places that read the maximum (route planner, the check when a cable is laid, the cable tool's display), so that a
+cable into a marked object may be as long as its tag says. Cables only get longer: a smaller value than the game's has
+no effect. Objects without the tag are not changed.
+
+This changes game code, so it works only after the player approved the mod in `DCTMods/code_patches.txt`, like code
+patches. Without approval cables stay at the game's length. The ModKit finds the places by their code and checks the
+bytes before it changes them; it does not depend on a code patch of the mod, and it is kept up to date with new game
+builds. Tested with game build 27393617. Single player and host only.
+
+The places and the idea come from GlasfaserSchrankNative by shinobiofgloom (MIT License, see
+[native/THIRD_PARTY_NOTICES.md](native/THIRD_PARTY_NOTICES.md)).
 
 ### Code patches: patches/*.json (experimental)
 

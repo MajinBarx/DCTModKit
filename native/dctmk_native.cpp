@@ -10,6 +10,9 @@
 //   revert  <id>
 //   revert_all
 //   selftest                       (patches a private test page, not the game)
+//   cables_probe                   (finds the places of the cable length rule, changes nothing)
+//   cables_on <name index>         (longer cables at devices tagged DCTMK_MaxCable_<m>; name index of DCTMK_MaxCable)
+//   cables_off
 //   list    <dir|file> <path>      (names separated by "/"; "?name" = unusable for Lua)
 //   mkdir   <path>
 //   dll_hash <folder>              (checksum over all *.dll directly in the folder)
@@ -44,6 +47,10 @@ struct Patch {
 };
 struct PatByte { uint8_t value; bool any; };
 
+#ifdef DCTMK_TEST
+uint8_t* g_test_module = nullptr;  // offline test: a mapped copy of the game
+#endif
+uint8_t* main_module();
 std::vector<Patch> g_patches;     // currently applied
 HANDLE g_threads[kMaxThreads];
 CRITICAL_SECTION g_lock;
@@ -127,7 +134,7 @@ std::string find_unique(const std::vector<PatByte>& pat, uint8_t*& result) {
   }
   if (fixed < kMinFixed) return fmt("pattern needs at least %zu fixed bytes", kMinFixed);
 
-  auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+  auto* base = main_module();
   auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
   auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
   auto* sec = IMAGE_FIRST_SECTION(nt);
@@ -215,8 +222,7 @@ std::string write_code(uint8_t* addr, const uint8_t* bytes, size_t len) {
 }
 
 std::string rva(const uint8_t* p) {
-  return fmt("exe+0x%llX", static_cast<unsigned long long>(
-      p - reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr))));
+  return fmt("exe+0x%llX", static_cast<unsigned long long>(p - main_module()));
 }
 
 std::string do_apply(const std::vector<std::string>& f, std::string& msg) {
@@ -502,6 +508,333 @@ std::string do_dll_call(const std::vector<std::string>& a, std::string& msg) {
   return "";
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cable rules: a longer maximum for cables that end at a marked device.
+//
+// The game has one maximum (DCTHardwareCatalog.MaxCableLength). Four places read it: the route planner (twice),
+// the check when a cable is laid, and the cable tool's display. Each of them is replaced by a call to a small stub
+// that loads the game's value as before and then looks at the route component of the cable's end (rsi or r14):
+// if its ComponentTags hold the name DCTMK_MaxCable_<metres>, the larger of the two values is used.
+// So a mod can only make cables longer, and only at the devices it marks. Without a marked device nothing changes.
+//
+// The places and the idea come from GlasfaserSchrankNative by shinobiofgloom (MIT License).
+
+struct CableSite {
+  const char* key;
+  const char* find;
+  size_t offset;
+  const char* expect;
+  int stub;  // 0 planner, 1 check, 2 display
+  uint8_t* addr = nullptr;
+  size_t len = 0;
+  uint8_t orig[8] = {};
+  uint8_t ours[8] = {};
+};
+
+CableSite g_cable_sites[] = {
+    {"planner", "4C 8D 4C 24 60 F3 41 0F 10 07 48 8D 55 60 33 C0 48 89 7C 24 40 48", 5, "F3 41 0F 10 07", 0},
+    {"planner_limit", "F3 41 0F 10 07 41 0F 2F C5 76 11 F3 0F 58 05 ?? ?? ?? ?? 0F 2F 47 04 73 03 C6 07 0C", 0,
+     "F3 41 0F 10 07", 0},
+    {"check", "F3 41 0F 11 44 24 04 F3 0F 10 10 0F 2F D1 76 0F F3 41 0F 58 D0 0F 2F C2 76 05 41 C6 04 24 0C", 7,
+     "F3 0F 10 10 0F 2F D1", 1},
+    {"display", "48 85 DB 74 0B 48 8B CB E8 ?? ?? ?? ?? 0F 28 F0 45 33 C0 F3 0F 11", 8, "E8 ?? ?? ?? ??", 2},
+};
+constexpr size_t kCableSites = sizeof g_cable_sites / sizeof g_cable_sites[0];
+constexpr int kMaxMetres = 1000;
+
+// The getter the display calls: sub rsp,28h; mov rax,[rcx+130h]; test rax,rax ... movss xmm0,[rax+64h]; add rsp,28h; ret
+const char* kGetterHead = "48 83 EC 28 48 8B 81 30 01 00 00 48 85 C0";
+const char* kGetterTail = "F3 0F 10 40 64 48 83 C4 28 C3";
+
+// Block of 3 pages near the game: code, data, table of lengths (index = FName number = metres + 1).
+constexpr size_t kStubP = 0x000, kStubV = 0x100, kStubH = 0x200;
+constexpr size_t kData = 0x1000, kDName = 0x00, kDTable = 0x08, kDGetter = 0x10, kDZero = 0x18, kDFuncs = 0x40,
+                 kDUnwP = 0x80, kDUnwV = 0xA0, kDUnwH = 0xC0;
+constexpr size_t kTable = 0x2000;
+uint8_t* g_cable_block = nullptr;
+bool g_cable_found = false;
+std::string g_cable_found_error;
+
+uint8_t* main_module() {
+#ifdef DCTMK_TEST
+  if (g_test_module) return g_test_module;
+#endif
+  return reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+}
+
+bool bytes_eq(const uint8_t* p, const char* hex) {
+  std::vector<PatByte> pat;
+  if (!parse_bytes(hex, true, pat)) return false;
+  for (size_t i = 0; i < pat.size(); ++i) if (!pat[i].any && p[i] != pat[i].value) return false;
+  return true;
+}
+
+bool in_code(const uint8_t* p, size_t n) {
+  auto* base = main_module();
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  auto* sec = IMAGE_FIRST_SECTION(nt);
+  for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+    uint8_t* lo = base + sec[i].VirtualAddress;
+    if ((sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) && p >= lo && p + n <= lo + sec[i].Misc.VirtualSize) return true;
+  }
+  return false;
+}
+
+void put32(uint8_t* p, int64_t v) { int32_t x = static_cast<int32_t>(v); memcpy(p, &x, 4); }
+bool near32(const uint8_t* a, const uint8_t* b) {
+  long long d = static_cast<long long>(a - b);
+  return d > -0x7FF00000LL && d < 0x7FF00000LL;
+}
+
+// Finds all places once per process. Changes nothing.
+std::string cable_find() {
+  if (g_cable_found) return "";
+  if (!g_cable_found_error.empty()) return g_cable_found_error;
+  for (auto& s : g_cable_sites) {
+    std::vector<PatByte> pat, exp;
+    parse_bytes(s.find, true, pat);
+    parse_bytes(s.expect, true, exp);
+    uint8_t* hit = nullptr;
+    std::string e = find_unique(pat, hit);
+    if (!e.empty()) {
+      // Changed by someone else? The same place with a call in it.
+      std::vector<PatByte> alt = pat;
+      for (size_t k = 0; k < exp.size(); ++k) alt[s.offset + k] = {0, true};
+      alt[s.offset] = {0xE8, false};
+      uint8_t* h2 = nullptr;
+      if (find_unique(alt, h2).empty())
+        return g_cable_found_error = std::string(s.key) + " at " + rva(h2 + s.offset) +
+                                     " was already changed by another mod (a code patch for cable lengths?)";
+      return g_cable_found_error = std::string(s.key) + ": " + e;
+    }
+    s.addr = hit + s.offset;
+    s.len = exp.size();
+    memcpy(s.orig, s.addr, s.len);
+  }
+  auto& h = g_cable_sites[3];
+  int32_t rel;
+  memcpy(&rel, h.addr + 1, 4);
+  uint8_t* getter = h.addr + 5 + rel;
+  bool tail = false;
+  if (in_code(getter, 0x60))
+    for (int k = 0; k < 0x50 && !tail; ++k) tail = bytes_eq(getter + k, kGetterTail);
+  if (!in_code(getter, 0x60) || !bytes_eq(getter, kGetterHead) || !tail)
+    return g_cable_found_error = "display: the call does not go to the game's cable length getter";
+  g_cable_found = true;
+  return "";
+}
+
+uint8_t* alloc_near(uint8_t* lo_site, uint8_t* hi_site) {
+  SYSTEM_INFO si;
+  GetSystemInfo(&si);
+  const uintptr_t gran = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000;
+  auto fits = [&](uint8_t* p) {
+    return near32(p, lo_site) && near32(p, hi_site) && near32(p + 0x3000, lo_site) && near32(p + 0x3000, hi_site);
+  };
+  for (int dir = 0; dir < 2; ++dir) {
+    uintptr_t start = dir == 0 ? (reinterpret_cast<uintptr_t>(lo_site) & ~(gran - 1))
+                               : ((reinterpret_cast<uintptr_t>(hi_site) + gran - 1) & ~(gran - 1));
+    for (uintptr_t step = 1; step < 0x7FF00000 / gran; ++step) {
+      uintptr_t a = dir == 0 ? start - step * gran : start + step * gran;
+      if (dir == 0 && a > start) break;
+      auto* p = reinterpret_cast<uint8_t*>(a);
+      if (!fits(p)) break;
+      MEMORY_BASIC_INFORMATION mbi;
+      if (!VirtualQuery(p, &mbi, sizeof mbi) || mbi.State != MEM_FREE) continue;
+      void* r = VirtualAlloc(p, 0x3000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+      if (r == p) return p;
+      if (r) VirtualFree(r, 0, MEM_RELEASE);
+    }
+  }
+  return nullptr;
+}
+
+struct Emit {
+  uint8_t* p;
+  std::vector<uint8_t*> to_done;  // rel32 fields that jump to "done"
+  void b(std::initializer_list<uint8_t> l) { for (uint8_t x : l) *p++ = x; }
+  void rip(const uint8_t* target) { put32(p, target - (p + 4)); p += 4; }
+  void jcc_done(uint8_t cc) { b({0x0F, cc}); to_done.push_back(p); p += 4; }
+  void done() { for (auto* f : to_done) put32(f, p - (f + 4)); to_done.clear(); }
+};
+
+// The lookup. rax, rcx, rdx are saved by the stub. reg: 0 = rsi, 1 = r14. xmm: 0 or 2.
+//   test reg,reg / je done              no route
+//   comiss xmmN,[zero] / jbe done        0 means "no limit" in the game: leave it so
+//   mov rax,[reg+68h]; mov ecx,[reg+70h] ComponentTags data and count
+//   cmp ecx,40h / ja done; test ecx,ecx / jle done
+//   mov edx,[name] / test edx,edx / je done
+// loop: cmp [rax],edx / jne next; mov edx,[rax+4] / cmp edx,1001 / ja done; cmp edx,1 / jbe done
+//   mov rax,[table] / maxss xmmN,[rax+rdx*4] / jmp done
+// next: add rax,8 / dec ecx / jne loop
+void emit_lookup(Emit& e, uint8_t* data, int reg, int xmm) {
+  if (reg == 0) e.b({0x48, 0x85, 0xF6}); else e.b({0x4D, 0x85, 0xF6});
+  e.jcc_done(0x84);
+  e.b({0x0F, 0x2F, static_cast<uint8_t>(xmm == 0 ? 0x05 : 0x15)});
+  e.rip(data + kDZero);
+  e.jcc_done(0x86);
+  if (reg == 0) e.b({0x48, 0x8B, 0x46, 0x68, 0x8B, 0x4E, 0x70});
+  else e.b({0x49, 0x8B, 0x46, 0x68, 0x41, 0x8B, 0x4E, 0x70});
+  e.b({0x83, 0xF9, 0x40});
+  e.jcc_done(0x87);
+  e.b({0x85, 0xC9});
+  e.jcc_done(0x8E);
+  e.b({0x8B, 0x15});
+  e.rip(data + kDName);
+  e.b({0x85, 0xD2});
+  e.jcc_done(0x84);
+  uint8_t* loop = e.p;
+  e.b({0x39, 0x10, 0x75, 0x00});
+  uint8_t* jne_next = e.p - 1;
+  e.b({0x8B, 0x50, 0x04, 0x81, 0xFA});
+  put32(e.p, kMaxMetres + 1); e.p += 4;
+  e.jcc_done(0x87);
+  e.b({0x83, 0xFA, 0x01});
+  e.jcc_done(0x86);
+  e.b({0x48, 0x8B, 0x05});
+  e.rip(data + kDTable);
+  e.b({0xF3, 0x0F, 0x5F, static_cast<uint8_t>(xmm == 0 ? 0x04 : 0x14), 0x90, 0xE9});
+  e.to_done.push_back(e.p); e.p += 4;
+  *jne_next = static_cast<uint8_t>(e.p - (jne_next + 1));
+  e.b({0x48, 0x83, 0xC0, 0x08, 0xFF, 0xC9, 0x0F, 0x85});
+  put32(e.p, loop - (e.p + 4)); e.p += 4;
+}
+
+// UNWIND_INFO version 1 with the given codes, listed from the last prolog step to the first.
+void unwind_info(uint8_t* u, uint8_t prolog, std::initializer_list<std::pair<int, int>> codes) {
+  u[0] = 1; u[1] = prolog; u[2] = static_cast<uint8_t>(codes.size()); u[3] = 0;
+  size_t i = 4;
+  for (auto& c : codes) { u[i++] = static_cast<uint8_t>(c.first); u[i++] = static_cast<uint8_t>(c.second); }
+}
+
+std::string cable_build() {
+  if (g_cable_block) return "";
+  uint8_t* lo = nullptr;
+  uint8_t* hi = nullptr;
+  for (auto& s : g_cable_sites) {
+    if (!lo || s.addr < lo) lo = s.addr;
+    if (!hi || s.addr > hi) hi = s.addr;
+  }
+  uint8_t* b = alloc_near(lo, hi);
+  if (!b) return "no free memory within 2 GB of the game code";
+  uint8_t* d = b + kData;
+  auto* table = reinterpret_cast<float*>(b + kTable);
+  for (int n = 0; n <= kMaxMetres + 1; ++n) table[n] = n >= 2 ? static_cast<float>((n - 1) * 100) : 0.f;
+  *reinterpret_cast<uint64_t*>(d + kDTable) = reinterpret_cast<uint64_t>(table);
+  int32_t rel;
+  memcpy(&rel, g_cable_sites[3].addr + 1, 4);
+  *reinterpret_cast<uint64_t*>(d + kDGetter) = reinterpret_cast<uint64_t>(g_cable_sites[3].addr + 5 + rel);
+
+  // P (planner): movss xmm0,[r15]; push rax; push rcx; push rdx; <lookup rsi xmm0>; pop rdx; pop rcx; pop rax; ret
+  Emit e{b + kStubP};
+  e.b({0xF3, 0x41, 0x0F, 0x10, 0x07, 0x50, 0x51, 0x52});
+  emit_lookup(e, d, 0, 0);
+  e.done();
+  e.b({0x5A, 0x59, 0x58, 0xC3});
+  uint8_t* endP = e.p;
+  // V (check): movss xmm2,[rax]; push rax/rcx/rdx; <lookup rsi xmm2>; comiss xmm2,xmm1; pop rdx/rcx/rax; ret
+  e = Emit{b + kStubV};
+  e.b({0xF3, 0x0F, 0x10, 0x10, 0x50, 0x51, 0x52});
+  emit_lookup(e, d, 0, 2);
+  e.done();
+  e.b({0x0F, 0x2F, 0xD1, 0x5A, 0x59, 0x58, 0xC3});
+  uint8_t* endV = e.p;
+  // H (display): push rax/rcx/rdx; sub rsp,20h; call [getter]; <lookup r14 xmm0>; add rsp,20h; pop rdx/rcx/rax; ret
+  e = Emit{b + kStubH};
+  e.b({0x50, 0x51, 0x52, 0x48, 0x83, 0xEC, 0x20, 0xFF, 0x15});
+  e.rip(d + kDGetter);
+  emit_lookup(e, d, 1, 0);
+  e.done();
+  e.b({0x48, 0x83, 0xC4, 0x20, 0x5A, 0x59, 0x58, 0xC3});
+  uint8_t* endH = e.p;
+  if (endP > b + kStubV || endV > b + kStubH || endH > b + kData) return "internal: stub too long";
+
+  // UWOP_PUSH_NONVOL = 0, UWOP_ALLOC_SMALL = 2; register numbers rax 0, rcx 1, rdx 2.
+  unwind_info(d + kDUnwP, 8, {{8, 0x20}, {7, 0x10}, {6, 0x00}});
+  unwind_info(d + kDUnwV, 7, {{7, 0x20}, {6, 0x10}, {5, 0x00}});
+  unwind_info(d + kDUnwH, 7, {{7, 0x02 | (3 << 4)}, {3, 0x20}, {2, 0x10}, {1, 0x00}});
+  auto* rf = reinterpret_cast<RUNTIME_FUNCTION*>(d + kDFuncs);
+  rf[0] = {static_cast<DWORD>(kStubP), static_cast<DWORD>(endP - b), static_cast<DWORD>(kData + kDUnwP)};
+  rf[1] = {static_cast<DWORD>(kStubV), static_cast<DWORD>(endV - b), static_cast<DWORD>(kData + kDUnwV)};
+  rf[2] = {static_cast<DWORD>(kStubH), static_cast<DWORD>(endH - b), static_cast<DWORD>(kData + kDUnwH)};
+  DWORD old;
+  if (!VirtualProtect(b, 0x1000, PAGE_EXECUTE_READ, &old)) return fmt("VirtualProtect failed (%lu)", GetLastError());
+  if (!VirtualProtect(b + kTable, 0x1000, PAGE_READONLY, &old)) return fmt("VirtualProtect failed (%lu)", GetLastError());
+  FlushInstructionCache(GetCurrentProcess(), b, 0x1000);
+  if (!RtlAddFunctionTable(rf, 3, reinterpret_cast<DWORD64>(b))) return "RtlAddFunctionTable failed";
+  g_cable_block = b;
+  for (auto& s : g_cable_sites) {
+    uint8_t* stub = b + (s.stub == 0 ? kStubP : s.stub == 1 ? kStubV : kStubH);
+    s.ours[0] = 0xE8;
+    put32(s.ours + 1, stub - (s.addr + 5));
+    for (size_t i = 5; i < s.len; ++i) s.ours[i] = 0x90;
+  }
+  return "";
+}
+
+const char* cable_state(const CableSite& s) {
+  if (!memcmp(s.addr, s.orig, s.len)) return "original";
+  if (g_cable_block && !memcmp(s.addr, s.ours, s.len)) return "ours";
+  return "foreign";
+}
+
+std::string set_cable_name(const std::string& v) {
+  char* tail = nullptr;
+  unsigned long n = strtoul(v.c_str(), &tail, 10);
+  if (v.empty() || *tail || n == 0 || n > 0x7FFFFFFF) return "bad name index";
+  uint8_t* d = g_cable_block + kData;
+  InterlockedExchange(reinterpret_cast<volatile LONG*>(d + kDName), static_cast<LONG>(n));
+  return "";
+}
+
+std::string cables_off(std::string& msg) {
+  if (!g_cable_found || !g_cable_block) { msg = "off"; return ""; }
+  std::string err;
+  size_t n = 0;
+  for (auto& s : g_cable_sites) {
+    const char* st = cable_state(s);
+    if (!strcmp(st, "original")) continue;
+    if (!strcmp(st, "foreign")) { err += std::string(err.empty() ? "" : "; ") + s.key + " was changed by someone else"; continue; }
+    std::string e = write_code(s.addr, s.orig, s.len);
+    if (!e.empty()) err += std::string(err.empty() ? "" : "; ") + s.key + ": " + e;
+    else ++n;
+  }
+  msg = fmt("off, %zu places restored", n);
+  return err;
+}
+
+// cables_on <name index>: hooks all four places (or none).
+std::string cables_on(const std::string& name, std::string& msg) {
+  std::string e = cable_find();
+  if (e.empty()) e = cable_build();
+  if (!e.empty()) return e;
+  e = set_cable_name(name);
+  if (!e.empty()) return e;
+  for (auto& s : g_cable_sites)
+    if (!strcmp(cable_state(s), "foreign")) return std::string(s.key) + " at " + rva(s.addr) + " was changed by someone else";
+  for (auto& s : g_cable_sites) {
+    if (!strcmp(cable_state(s), "ours")) continue;
+    e = write_code(s.addr, s.ours, s.len);
+    if (!e.empty()) {
+      std::string m;
+      cables_off(m);
+      return std::string(s.key) + ": " + e;
+    }
+  }
+  msg = "on at";
+  for (auto& s : g_cable_sites) msg += std::string(" ") + s.key + "=" + rva(s.addr);
+  return "";
+}
+
+std::string cables_probe(std::string& msg) {
+  std::string e = cable_find();
+  if (!e.empty()) return e;
+  msg = "found";
+  for (auto& s : g_cable_sites) msg += std::string(" ") + s.key + "=" + rva(s.addr) + "(" + cable_state(s) + ")";
+  return "";
+}
+
 std::wstring own_dir() {
   wchar_t buf[2048];
   DWORD n = GetModuleFileNameW(g_self, buf, 2048);
@@ -565,6 +898,20 @@ void run() {
       e = do_dll_load(a);
     } else if (a[0] == "dll_call" && a.size() == 5) {
       e = do_dll_call(a, msg);
+    } else if (a[0] == "cables_probe") {
+      e = cables_probe(msg);
+    } else if (a[0] == "cables_on" && a.size() == 2) {
+      id = "cables_on";
+      e = cables_on(a[1], msg);
+    } else if (a[0] == "cables_off") {
+      e = cables_off(msg);
+#ifdef DCTMK_TEST
+    } else if (a[0] == "test_module" && a.size() == 2) {
+      g_test_module = reinterpret_cast<uint8_t*>(strtoull(a[1].c_str(), nullptr, 16));
+      msg = "module set";
+    } else if (a[0] == "test_block") {
+      msg = fmt("%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_cable_block)));
+#endif
     } else if (a[0] == "selftest") {
       e = do_selftest(msg);
     } else {

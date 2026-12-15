@@ -121,6 +121,8 @@ local function approved()
   return set
 end
 
+patches.approved_ids = approved
+
 -- Applying --------------------------------------------------------------------------
 
 local function revert(group)

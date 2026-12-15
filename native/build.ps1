@@ -2,6 +2,10 @@
 .SYNOPSIS
   Builds dctmk_native.dll (needs Visual Studio 2022 C++ Build Tools) and runs its offline test.
 #>
+param(
+  # The game exe for the offline test of the cable rule. Skipped if it is not there.
+  [string]$Game = 'D:\SteamLibrary\steamapps\common\DataCenter Tycoon\AITycoon\Binaries\Win64\AITycoon-Win64-Shipping.exe'
+)
 $ErrorActionPreference = 'Stop'
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -16,6 +20,9 @@ cl /nologo /std:c++17 /O2 /W4 /EHsc /MT /LD ..\dctmk_native.cpp bcrypt.lib /link
 mkdir dll_test 2>nul & cl /nologo /std:c++17 /O2 /W4 /EHsc /MT /LD ..\test_mod.cpp /link /OUT:dll_test\TestMod.dll || exit /b 1
 cl /nologo /std:c++17 /O2 /W3 /EHsc /MT ..\test_host.cpp /Fe:test_host.exe || exit /b 1
 .\test_host.exe "$out\dctmk_native.dll" || exit /b 1
+mkdir cable_test 2>nul & cl /nologo /std:c++17 /O2 /W4 /EHsc /MT /LD /DDCTMK_TEST ..\dctmk_native.cpp bcrypt.lib /Fo:cable_test\ /link /Brepro /OUT:cable_test\dctmk_native_test.dll || exit /b 1
+cl /nologo /std:c++17 /O2 /W3 /EHsc /MT ..\test_cables.cpp /Fe:test_cables.exe || exit /b 1
+.\test_cables.exe "$out\cable_test\dctmk_native_test.dll" "$Game" || exit /b 1
 "@
 $bat = Join-Path $out 'build.cmd'
 Set-Content $bat $cmd -Encoding ascii

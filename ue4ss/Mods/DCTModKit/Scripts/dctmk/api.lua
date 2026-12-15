@@ -8,6 +8,7 @@ local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
 local buildables = require("dctmk.buildables")
 local mesh = require("dctmk.mesh")
+local cables = require("dctmk.cables")
 local ui = require("dctmk.ui")
 local json = require("dctmk.json")
 
@@ -107,6 +108,12 @@ function api.create(mod, kit)
     end,
     apply = mesh.apply,
     look_of = mesh.look_of,
+  }
+
+  -- Longer cables into a device (changes game code: only for mods in DCTMods/code_patches.txt).
+  DCT.cables = {
+    max_length = function(target, metres) return cables.max_length(id, target, metres) end,
+    max_length_of = cables.max_length_of,
   }
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.

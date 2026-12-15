@@ -7,6 +7,7 @@ local tweaks = require("dctmk.tweaks")
 local patches = require("dctmk.patches")
 local parts = require("dctmk.parts")
 local buildables = require("dctmk.buildables")
+local cables = require("dctmk.cables")
 local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
 local ui = require("dctmk.ui")
@@ -267,6 +268,7 @@ local function mod_allowed(id)
   return ue.has_authority()
 end
 tweaks.filter = function(entry) return mod_allowed(entry.mod) end
+cables.approved = function(id) return patches.approved_ids()[id] == true and mod_allowed(id) end
 
 function kit.reapply(reason)
   kit.reapply_pending = false
@@ -278,6 +280,7 @@ function kit.reapply(reason)
   util.log("tweaks (%s): %d applied, %d failed, %d waiting for content, %d skipped (no authority)",
     reason, s.applied, s.failed, s.pending, s.skipped)
   util.try("code patches", patches.sync, mod_allowed)
+  util.try("longer cables", cables.sync)
   events.emit("tweaks_applied", s.applied)
 end
 
@@ -352,6 +355,7 @@ function kit.status_text()
   for _, l in ipairs(dlls.status_lines()) do lines[#lines + 1] = l end
   for _, l in ipairs(parts.status_lines()) do lines[#lines + 1] = l end
   for _, l in ipairs(buildables.status_lines()) do lines[#lines + 1] = l end
+  for _, l in ipairs(cables.status_lines()) do lines[#lines + 1] = l end
   return table.concat(lines, "\n")
 end
 

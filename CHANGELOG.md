@@ -8,6 +8,9 @@
 - Own 3D models: `"model"` in `buildables/*.json` and `DCT.mesh` draw Wavefront OBJ files with their colours on placed
   objects and the build ghost. Guide: [docs/models.md](docs/models.md)
 - New example mod ExampleBuildables (disabled): a fiber cabinet with its own model and picture
+- Longer cables into single objects: `"max_cable_m"` in `buildables/*.json` and `DCT.cables.max_length`. The native
+  helper hooks the game's cable length checks; only for mods approved in `DCTMods/code_patches.txt`. Based on
+  GlasfaserSchrankNative by shinobiofgloom (MIT)
 - New guide: [docs/coop.md](docs/coop.md) explains how to write mods for co-op
 
 ## v0.5.4 – 2026-12-14
