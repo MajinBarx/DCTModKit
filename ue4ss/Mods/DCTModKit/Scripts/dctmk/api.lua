@@ -126,6 +126,14 @@ function api.create(mod, kit)
   }
 
   -- Longer cables into a device (changes game code: only for mods in DCTMods/code_patches.txt).
+  -- Development only (temporary): a raw command for the native helper, for mods approved in code_patches.txt.
+  DCT.dev = {
+    native = function(line)
+      if not (cables.approved and cables.approved(id)) then return false, "needs approval in DCTMods/code_patches.txt" end
+      if not util.native then return false, "the native helper is not loaded" end
+      return util.native(line)
+    end,
+  }
   DCT.cables = {
     max_length = function(target, metres) return cables.max_length(id, target, metres) end,
     max_length_of = cables.max_length_of,

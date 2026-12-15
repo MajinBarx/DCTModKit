@@ -27,6 +27,7 @@
 #include <tlhelp32.h>
 #include <bcrypt.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -929,6 +930,105 @@ std::string cables_peek(const std::string& addr, std::string& msg, int32_t off =
   return "";
 }
 
+// Measuring (for development): a hardware write breakpoint (debug register 0 of the calling thread) on 4 bytes.
+// Every write is recorded with the code address and up to 6 callers, then the game goes on.
+// watch_write <hex address> | watch_report | watch_off
+constexpr DWORD kWatchArm = 0xE0DC7001, kWatchClear = 0xE0DC7002;
+volatile uintptr_t g_watch_addr = 0;
+struct WatchHit { uint64_t rip[7]; int32_t value; DWORD thread; };
+WatchHit g_watch_hits[32];
+volatile LONG g_watch_count = 0;
+PVOID g_watch_veh = nullptr;
+
+LONG CALLBACK watch_handler(EXCEPTION_POINTERS* ep) {
+  auto* c = ep->ContextRecord;
+  DWORD code = ep->ExceptionRecord->ExceptionCode;
+  if (code == kWatchArm || code == kWatchClear) {
+    if (code == kWatchArm) {
+      c->Dr0 = g_watch_addr;
+      c->Dr7 = (c->Dr7 & ~(0xFull << 16) & ~3ull) | 1ull | (1ull << 16) | (3ull << 18);  // L0, write, 4 bytes
+    } else {
+      c->Dr0 = 0;
+      c->Dr7 &= ~(0xFull << 16) & ~3ull;
+    }
+    c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+    return EXCEPTION_CONTINUE_EXECUTION;
+  }
+  if (code == EXCEPTION_SINGLE_STEP && (c->Dr6 & 1) && g_watch_addr && c->Dr0 == g_watch_addr) {
+    LONG i = InterlockedIncrement(&g_watch_count) - 1;
+    if (i < 32) {
+      WatchHit& h = g_watch_hits[i];
+      memset(&h, 0, sizeof h);
+      h.value = *reinterpret_cast<volatile int32_t*>(g_watch_addr);
+      h.thread = GetCurrentThreadId();
+      CONTEXT u = *c;
+      h.rip[0] = u.Rip;
+      for (int k = 1; k < 7; ++k) {
+        DWORD64 base = 0;
+        auto* fe = RtlLookupFunctionEntry(u.Rip, &base, nullptr);
+        if (!fe) break;
+        PVOID hd = nullptr;
+        DWORD64 est = 0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, u.Rip, fe, &u, &hd, &est, nullptr);
+        if (!u.Rip) break;
+        h.rip[k] = u.Rip;
+      }
+    }
+    c->Dr6 = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+  }
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+std::string watch_cmd(const std::vector<std::string>& a, std::string& msg) {
+  if (a[0] == "watch_write" && a.size() == 2) {
+    uintptr_t addr = static_cast<uintptr_t>(strtoull(a[1].c_str(), nullptr, 16));
+    if (!addr || (addr & 3)) return "address must be 4-byte aligned";
+    if (!g_watch_veh) g_watch_veh = AddVectoredExceptionHandler(1, watch_handler);
+    if (!g_watch_veh) return "AddVectoredExceptionHandler failed";
+    g_watch_addr = addr;
+    g_watch_count = 0;
+    RaiseException(kWatchArm, 0, 0, nullptr);
+    msg = fmt("watching %llx on thread %lu", static_cast<unsigned long long>(addr), GetCurrentThreadId());
+    return "";
+  }
+  if (a[0] == "watch_off") {
+    if (g_watch_veh) RaiseException(kWatchClear, 0, 0, nullptr);
+    msg = "off on this thread";
+    return "";
+  }
+  if (a[0] == "find_float" && a.size() == 4) {
+    // find_float <hex address> <hex length> <value>: offsets of 4-byte floats close to value.
+    uintptr_t addr = static_cast<uintptr_t>(strtoull(a[1].c_str(), nullptr, 16));
+    size_t len = static_cast<size_t>(strtoull(a[2].c_str(), nullptr, 16));
+    float want = static_cast<float>(atof(a[3].c_str()));
+    if (!addr || len == 0 || len > 0x10000) return "bad address or length";
+    std::vector<uint8_t> buf(len);
+    SIZE_T got = 0;
+    if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(addr), buf.data(), len, &got) || got != len)
+      return "cannot read";
+    float tol = std::max(0.01f, std::fabs(want) * 0.001f);
+    msg = fmt("floats near %g:", want);
+    int n = 0;
+    for (size_t o = 0; o + 4 <= len && n < 40; o += 4) {
+      float f;
+      memcpy(&f, &buf[o], 4);
+      if (std::fabs(f - want) <= tol) { msg += fmt(" +0x%zX", o); ++n; }
+    }
+    if (!n) msg += " none";
+    return "";
+  }
+  // watch_report
+  LONG n = g_watch_count;
+  msg = fmt("%ld writes to %llx", n, static_cast<unsigned long long>(g_watch_addr));
+  for (LONG i = 0; i < n && i < 32; ++i) {
+    const WatchHit& h = g_watch_hits[i];
+    msg += fmt("; #%ld value %d thread %lu at", i + 1, h.value, h.thread);
+    for (int k = 0; k < 7 && h.rip[k]; ++k) msg += " " + rva(reinterpret_cast<const uint8_t*>(h.rip[k]));
+  }
+  return "";
+}
+
 std::string cables_probe(std::string& msg) {
   std::string e = cable_find();
   if (!e.empty()) return e;
@@ -1000,6 +1100,8 @@ void run() {
       e = do_dll_load(a);
     } else if (a[0] == "dll_call" && a.size() == 5) {
       e = do_dll_call(a, msg);
+    } else if (a[0] == "watch_write" || a[0] == "watch_report" || a[0] == "watch_off" || a[0] == "find_float") {
+      e = watch_cmd(a, msg);
     } else if (a[0] == "cables_probe") {
       e = cables_probe(msg);
     } else if (a[0] == "cables_on" && a.size() == 2) {
