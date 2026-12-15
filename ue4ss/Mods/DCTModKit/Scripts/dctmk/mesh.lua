@@ -206,6 +206,38 @@ local function glow_material(actor)
   return nil
 end
 
+-- A dynamic material instance belongs to its object: the engine would hand it back instead of a
+-- copy, and the game changes it (the LED colour). Copies start from its parent, with its values.
+local function is_mid(m)
+  return ue.full_name(m):match("^MaterialInstanceDynamic ") ~= nil
+end
+
+local function copy_values(from, to)
+  pcall(function()
+    local list = from.ScalarParameterValues
+    for i = 1, #list do to:SetScalarParameterValue(list[i].ParameterInfo.Name, list[i].ParameterValue) end
+  end)
+  pcall(function()
+    local list = from.VectorParameterValues
+    for i = 1, #list do to:SetVectorParameterValue(list[i].ParameterInfo.Name, list[i].ParameterValue) end
+  end)
+end
+
+-- A new dynamic instance for one section, made from m (or from its parent if m is a dynamic one).
+local function section_mid(comp, index, m)
+  local source = m
+  if is_mid(m) then
+    local ok, parent = pcall(function() return m.Parent end)
+    if not ok or not ue.is_valid(parent) then return nil end
+    source = parent
+  end
+  comp:SetMaterial(index, source)
+  local ok, mid = pcall(function() return comp:CreateDynamicMaterialInstance(index, source, FName("None")) end)
+  if not ok or not ue.is_valid(mid) or not is_mid(mid) then return nil end
+  if source ~= m then copy_values(m, mid) end
+  return mid
+end
+
 -- Colour parameters of a material instance and how bright they are now.
 local function color_params(m)
   local out = {}
@@ -224,8 +256,8 @@ end
 -- A glowing copy of the LED material in the colour of the file. The LED is driven by colour
 -- parameters, so each of them gets the colour, as bright as the LED is now.
 local function glow_section(comp, index, glow, c)
-  local ok, mid = pcall(function() return comp:CreateDynamicMaterialInstance(index, glow, FName("None")) end)
-  if not ok or not ue.is_valid(mid) then comp:SetMaterial(index, glow); return end
+  local mid = section_mid(comp, index, glow)
+  if not mid then return end
   local params = color_params(glow)
   if #params == 0 then params = { { name = "Color", peak = 1 }, { name = "EmissiveColor", peak = 4 } } end
   for _, p in ipairs(params) do
@@ -271,6 +303,7 @@ function Look:hide_originals()
         local ok, vis = pcall(function() return c:IsVisible() end)
         if ok and vis then
           c:SetVisibility(false, false)
+          pcall(function() c:SetHiddenInGame(true, false) end)
           if not seen[name] then self.hidden[#self.hidden + 1] = c; seen[name] = true end
           n = n + 1
         end
@@ -284,7 +317,10 @@ end
 function Look:remove()
   if ue.is_valid(self.component) then pcall(function() self.component:K2_DestroyComponent(self.component) end) end
   for _, c in ipairs(self.hidden) do
-    if ue.is_valid(c) then pcall(function() c:SetVisibility(true, false) end) end
+    if ue.is_valid(c) then
+      pcall(function() c:SetHiddenInGame(false, false) end)
+      pcall(function() c:SetVisibility(true, false) end)
+    end
   end
   self.hidden = {}
   if self.actor_key then mesh.looks[self.actor_key] = nil end
@@ -350,14 +386,14 @@ function mesh.apply(actor, model, opts)
       if c and s.glow then
         glow_section(comp, i - 1, m, c)
       elseif c then
-        local ok, mid = pcall(function() return comp:CreateDynamicMaterialInstance(i - 1, m, FName("None")) end)
-        if ok and ue.is_valid(mid) then
+        local mid = section_mid(comp, i - 1, m)
+        if mid then
           pcall(function() mid:SetVectorParameterValue(FName("Color"), { R = c[1], G = c[2], B = c[3], A = 1 }) end)
-        else
-          comp:SetMaterial(i - 1, m)
         end
-      else
+      elseif not is_mid(m) then
         comp:SetMaterial(i - 1, m)
+      else
+        section_mid(comp, i - 1, m)
       end
     end
   end
