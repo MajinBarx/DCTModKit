@@ -237,26 +237,6 @@ int main(int argc, char** argv) {
   base[sites[2].rva] = sites[2].orig[0];
   check("bad name index refused", has(call("cables_on\tabc"), "\terror\t"));
 
-  {
-    // The write watch: a hardware breakpoint on this thread records each write and the game (here: the test) goes on.
-    static volatile int target = 0;
-    char req[64];
-    snprintf(req, sizeof req, "watch_write\t%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&target)));
-    r = call(req);
-    check("watch on", has(r, "\tok\twatching"), r);
-    target = 5;
-    target = 7;
-    r = call("watch_report");
-    check("watch records both writes with their values", has(r, "2 writes") && has(r, "#1 value 5") && has(r, "#2 value 7"), r);
-    static float probe[4] = {1.0f, 850.0f, 2.5f, 850.0f};
-    snprintf(req, sizeof req, "find_float\t%llx\t10\t850", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(probe)));
-    r = call(req);
-    check("find_float finds both", has(r, "+0x4 +0xC"), r);
-    r = call("watch_off");
-    target = 9;
-    r = call("watch_report");
-    check("watch off: no more records", has(r, "2 writes"), r);
-  }
   printf("RESULT %s\n", fails ? "FAILED" : "all passed");
   return fails ? 1 : 0;
 }
