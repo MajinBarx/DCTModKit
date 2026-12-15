@@ -7,6 +7,7 @@ local tweaks = require("dctmk.tweaks")
 local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
 local buildables = require("dctmk.buildables")
+local mesh = require("dctmk.mesh")
 local ui = require("dctmk.ui")
 local json = require("dctmk.json")
 
@@ -97,6 +98,16 @@ function api.create(mod, kit)
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
   DCT.buildable = buildables.definition -- build definition of a new buildable from buildables/*.json
   DCT.placed = buildables.placed         -- placed objects of a new buildable in the current world
+
+  -- Own 3D models (OBJ files in the mod folder) for placed objects.
+  DCT.mesh = {
+    load = function(file, opts)
+      if type(file) ~= "string" or file:find("..", 1, true) then error("DCT.mesh.load needs a file in the mod folder", 2) end
+      return mesh.load_file(util.join(mod.dir, file), opts)
+    end,
+    apply = mesh.apply,
+    look_of = mesh.look_of,
+  }
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.
   function DCT.tweak(entry)

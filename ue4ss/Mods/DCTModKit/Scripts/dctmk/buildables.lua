@@ -9,6 +9,7 @@
 local util = require("dctmk.util")
 local ue = require("dctmk.ue")
 local parts = require("dctmk.parts")
+local mesh = require("dctmk.mesh")
 
 local buildables = {
   entries = {},   -- { mod, id, base, name, description, price, refund, category, unlock_level, state, error }
@@ -62,6 +63,20 @@ local function parse(mod, b, mod_dir)
     end
     e.picture = util.join(mod_dir, f)
     if not util.read_file(e.picture) then error("'picture' file not found: " .. f, 0) end
+  end
+  if b.model ~= nil then
+    local m = type(b.model) == "string" and { file = b.model } or b.model
+    if type(m) ~= "table" or type(m.file) ~= "string" then error("'model' must be a file name or { \"file\": ... }", 0) end
+    local f = m.file:gsub("\\", "/")
+    if f:find("..", 1, true) or f:match("^/") or f:match("^%a:") or not f:lower():match("%.obj$") then
+      error("'model' must be an .obj file inside the mod folder", 0)
+    end
+    if m.up ~= nil and m.up ~= "y" and m.up ~= "z" then error("'model' up must be \"y\" or \"z\"", 0) end
+    if m.scale ~= nil then check_number(m.scale, "model scale", 0.001, 100000) end
+    if m.keep ~= nil and type(m.keep) ~= "table" then error("'model' keep must be a list of names", 0) end
+    local ok, model = pcall(mesh.load_file, util.join(mod_dir, f), { up = m.up, scale = m.scale, flip = m.flip == true })
+    if not ok then error("'model' " .. f .. ": " .. tostring(model), 0) end
+    e.model, e.model_keep = model, m.keep
   end
   return e
 end
@@ -366,7 +381,7 @@ function buildables.placed(id)
   return out
 end
 
--- Returns how many objects got their name.
+-- Gives placed objects their name and model. Returns how many objects were changed.
 function buildables.fix_names()
   local fixed = 0
   each_placed(function(actor, e)
@@ -375,27 +390,90 @@ function buildables.fix_names()
       actor.DeviceName = FText(e.name)
       fixed = fixed + 1
     end
+    if e.model and not mesh.look_of(actor) then
+      local mok, err = pcall(mesh.apply, actor, e.model, { keep = e.model_keep })
+      if mok then
+        fixed = fixed + 1
+      else
+        e.model, e.model_error = nil, tostring(err)
+        util.err("[%s] buildable '%s': model not shown: %s", e.mod, e.id, e.model_error)
+      end
+    end
   end)
   return fixed
 end
 
--- Runs while the game runs, once there are new buildables.
+-- The build ghost: shows the model while a new buildable with a model is being placed.
+local function builder()
+  local world = ue.world()
+  local w = world and address(world)
+  if not w then return nil end
+  if buildables.builder_world == w and ue.is_valid(buildables.builder) then return buildables.builder end
+  local found
+  for _, b in ipairs(ue.find_all_current("BaquBuilderComponent")) do
+    local ok, owner = pcall(function() return b:GetOwner() end)
+    local ok2, is_local = pcall(function() return owner:IsLocallyControlled() end)
+    if not found or (ok and ok2 and is_local) then found = b end
+  end
+  buildables.builder, buildables.builder_world = found, w
+  return found
+end
+
+function buildables.fix_preview()
+  local b = builder()
+  if not b then return false end
+  local preview = b.Preview
+  if not ue.is_valid(preview) then return false end
+  local def = b.Definition
+  local a = ue.is_valid(def) and address(def)
+  local want
+  for _, e in ipairs(buildables.entries) do
+    if e.model and e.state == "active" and a and address(e.def) == a then want = e end
+  end
+  local look = mesh.look_of(preview)
+  if want then
+    if not look or look.model ~= want.model then
+      mesh.apply(preview, want.model, { material = preview.GhostMID, plain = true })
+      return true
+    end
+  elseif look then
+    look:remove()
+    return true
+  end
+  return false
+end
+
+-- Runs while the game runs, once there are new buildables. A part that fails is switched off
+-- and logged once; the others go on.
+local JOBS = {
+  { name = "build menu pictures", fn = function() return buildables.fix_cards() end, every = 1 },
+  { name = "build ghost model", fn = function() return buildables.fix_preview() end, every = 1 },
+  -- Once a second: the list of placed objects can be long.
+  { name = "names and models of placed objects", fn = function() return buildables.fix_names() end, every = 4 },
+}
+
 function buildables.watch_cards()
   if buildables.watching then return end
   for _, e in ipairs(buildables.entries) do
     if e.state == "active" then
       buildables.watching = true
-      local ticks = 0
+      local ticks, off = 0, {}
       ue.loop(250, function()
         ticks = ticks + 1
-        local ok, err = pcall(buildables.fix_cards)
-        -- Names once a second: the list of placed objects can be long.
-        if ok and ticks % 4 == 0 then ok, err = pcall(buildables.fix_names) end
-        if not ok then
-          util.err("build menu pictures: %s", tostring(err))
-          buildables.watching = false
-          return true
+        local running = false
+        for _, job in ipairs(JOBS) do
+          if not off[job] then
+            running = true
+            if ticks % job.every == 0 then
+              local ok, err = pcall(job.fn)
+              if not ok then
+                off[job] = true
+                util.err("%s: %s (switched off until the game restarts)", job.name, tostring(err))
+              end
+            end
+          end
         end
+        if not running then buildables.watching = false; return true end
       end)
       return
     end
@@ -413,7 +491,9 @@ function buildables.status_lines()
   local out = {}
   for _, e in ipairs(buildables.entries) do
     local err = e.error or e.unlock_error
-    out[#out + 1] = string.format("  %-24s buildable %s: %s%s", e.mod, e.id, e.state, err and (" - " .. err) or "")
+    err = err or e.model_error
+    out[#out + 1] = string.format("  %-24s buildable %s: %s%s%s", e.mod, e.id, e.state,
+      e.model and (", model " .. e.model.triangles .. " triangles") or "", err and (" - " .. err) or "")
   end
   return out
 end

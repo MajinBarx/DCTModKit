@@ -1,0 +1,322 @@
+-- Own 3D models for placed objects: Wavefront OBJ files of a mod, drawn with a ProceduralMeshComponent.
+--
+--   local model = DCT.mesh.load("models/cabinet.obj")          -- once, at load time
+--   local look = DCT.mesh.apply(actor, model)                  -- hides the actor's own meshes
+--   look:show("door", false)                                   -- groups are "o"/"g" names of the file
+--
+-- Colours come from the "Kd" colour of each material in the .mtl file (or "v x y z r g b").
+-- Materials whose name starts with "glow" use the actor's own LED material.
+local util = require("dctmk.util")
+local ue = require("dctmk.ue")
+
+local mesh = {}
+
+local PMC = "/Script/ProceduralMeshComponent.ProceduralMeshComponent"
+local MAX_TRIANGLES = 60000
+
+-- Loading -----------------------------------------------------------------------
+
+local function num(s, what, line)
+  local n = tonumber(s)
+  if not n or n ~= n or n == math.huge or n == -math.huge then error(what .. " on line " .. line .. " is not a number", 0) end
+  return n
+end
+
+local function read_mtl(path)
+  local colors, current = {}, nil
+  local text = util.read_file(path)
+  if not text then return colors end
+  local n = 0
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    n = n + 1
+    local key, rest = line:match("^%s*(%S+)%s*(.-)%s*$")
+    if key == "newmtl" then
+      current = rest
+      colors[current] = colors[current] or { 0.8, 0.8, 0.8 }
+    elseif key == "Kd" and current then
+      local r, g, b = rest:match("^(%S+)%s+(%S+)%s+(%S+)")
+      if r then colors[current] = { num(r, "Kd", n), num(g, "Kd", n), num(b, "Kd", n) } end
+    end
+  end
+  return colors
+end
+
+-- Converts a point of the file into the game: Unreal is Z-up, left-handed and in centimetres.
+local function converter(opts)
+  local s = opts.scale or 100
+  if opts.up == "z" then
+    return function(x, y, z) return { X = x * s, Y = -y * s, Z = z * s } end
+  end
+  -- Y-up, as Blender writes OBJ files by default.
+  return function(x, y, z) return { X = x * s, Y = z * s, Z = y * s } end
+end
+
+local function cross(a, b, c)
+  local ux, uy, uz = b.X - a.X, b.Y - a.Y, b.Z - a.Z
+  local vx, vy, vz = c.X - a.X, c.Y - a.Y, c.Z - a.Z
+  local x, y, z = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+  local l = math.sqrt(x * x + y * y + z * z)
+  if l == 0 then return { X = 0, Y = 0, Z = 1 } end
+  return { X = x / l, Y = y / l, Z = z / l }
+end
+
+-- Parses OBJ text. Returns { groups = { name, ... }, sections = { { group, material, glow,
+-- vertices, triangles, normals, uvs, colors }, ... }, triangles = n }.
+function mesh.parse(text, opts, mtl_colors)
+  opts = opts or {}
+  local conv = converter(opts)
+  local flip = opts.flip == true
+  local pos, col, uvs = {}, {}, {}
+  local mtl = mtl_colors or {}
+  local sections, by_key, groups, seen = {}, {}, {}, {}
+  local group, material = "default", "default"
+  local total = 0
+
+  local function section()
+    local key = group .. "\0" .. material
+    local s = by_key[key]
+    if not s then
+      s = { group = group, material = material, glow = material:lower():match("^glow") ~= nil,
+            vertices = {}, triangles = {}, normals = {}, uvs = {}, colors = {} }
+      by_key[key] = s
+      sections[#sections + 1] = s
+      if not seen[group] then seen[group] = true; groups[#groups + 1] = group end
+    end
+    return s
+  end
+
+  local function corner(tok, line)
+    local vi, ti = tok:match("^(-?%d+)/?(-?%d*)")
+    if not vi then error("face on line " .. line .. " can't be read", 0) end
+    vi = math.tointeger(tonumber(vi))
+    if vi < 0 then vi = #pos + 1 + vi end
+    if not pos[vi] then error("face on line " .. line .. " uses a point that does not exist", 0) end
+    ti = tonumber(ti)
+    if ti then ti = math.tointeger(ti); if ti < 0 then ti = #uvs + 1 + ti end end
+    return vi, ti and uvs[ti]
+  end
+
+  local n = 0
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    n = n + 1
+    local key, rest = line:match("^%s*(%S+)%s*(.-)%s*$")
+    if key == "v" then
+      local p = {}
+      for x in rest:gmatch("%S+") do p[#p + 1] = num(x, "point", n) end
+      if #p < 3 then error("point on line " .. n .. " needs x y z", 0) end
+      pos[#pos + 1] = conv(p[1], p[2], p[3])
+      col[#pos] = #p >= 6 and { p[4], p[5], p[6] } or false
+    elseif key == "vt" then
+      local u, v = rest:match("^(%S+)%s+(%S+)")
+      uvs[#uvs + 1] = { X = num(u or "0", "texture point", n), Y = 1 - num(v or "0", "texture point", n) }
+    elseif key == "o" or key == "g" then
+      group = rest ~= "" and rest or "default"
+    elseif key == "usemtl" then
+      material = rest ~= "" and rest or "default"
+    elseif key == "f" then
+      local corners = {}
+      for tok in rest:gmatch("%S+") do corners[#corners + 1] = tok end
+      if #corners < 3 then error("face on line " .. n .. " needs 3 points", 0) end
+      local s = section()
+      local base = mtl[material] or { 1, 1, 1 }
+      -- A fan of triangles; every triangle gets its own corners, so faces look flat like the game's models.
+      for i = 2, #corners - 1 do
+        total = total + 1
+        if total > MAX_TRIANGLES then error("the model has more than " .. MAX_TRIANGLES .. " triangles", 0) end
+        local ids = { corners[1], corners[i], corners[i + 1] }
+        if flip then ids[2], ids[3] = ids[3], ids[2] end
+        local pts, tex, cols = {}, {}, {}
+        for k = 1, 3 do
+          local vi, uv = corner(ids[k], n)
+          pts[k], tex[k] = pos[vi], uv or { X = 0, Y = 0 }
+          local c = col[vi] or base
+          cols[k] = { R = c[1], G = c[2], B = c[3], A = 1 }
+        end
+        local normal = cross(pts[1], pts[3], pts[2])
+        for k = 1, 3 do
+          local at = #s.vertices
+          s.vertices[at + 1] = { X = pts[k].X, Y = pts[k].Y, Z = pts[k].Z }
+          s.normals[at + 1] = normal
+          s.uvs[at + 1] = tex[k]
+          s.colors[at + 1] = cols[k]
+          s.triangles[#s.triangles + 1] = at   -- 0-based, as the engine wants it
+        end
+      end
+    end
+  end
+  if total == 0 then error("the model has no faces", 0) end
+  return { groups = groups, sections = sections, triangles = total, colors = mtl }
+end
+
+-- Reads an OBJ file and the .mtl files it names.
+function mesh.load_file(path, opts)
+  local text = util.read_file(path) or error("can't read " .. path, 0)
+  local colors = {}
+  local dir = util.dirname(path)
+  for name in text:gmatch("mtllib%s+([^\r\n]+)") do
+    for k, v in pairs(read_mtl(util.join(dir, util.trim(name)))) do colors[k] = v end
+  end
+  local model = mesh.parse(text, opts, colors)
+  model.file = path
+  return model
+end
+
+-- Putting a model on an object ---------------------------------------------------
+
+local function comps(actor, class)
+  local ok, list = pcall(function() return actor:K2_GetComponentsByClass(ue.find_object(class)) end)
+  local out = {}
+  if ok and list then
+    for i = 1, #list do
+      local c = list[i]
+      if type(c) == "userdata" and c.get then c = c:get() end
+      if ue.is_valid(c) then out[#out + 1] = c end
+    end
+  end
+  return out
+end
+
+-- The actor's own material: its main mesh is painted with it.
+local function base_material(actor, meshes)
+  for _, name in ipairs({ "ArtMesh", "Body" }) do
+    local ok, c = pcall(function() return actor[name] end)
+    if ok and ue.is_valid(c) then
+      local ok2, m = pcall(function() return c:GetMaterial(0) end)
+      if ok2 and ue.is_valid(m) then return m end
+    end
+  end
+  for _, c in ipairs(meshes) do
+    local ok, m = pcall(function() return c:GetMaterial(0) end)
+    if ok and ue.is_valid(m) then return m end
+  end
+  return nil
+end
+
+local function glow_material(actor)
+  for _, name in ipairs({ "LedMID", "StatusLed" }) do
+    local ok, c = pcall(function() return actor[name] end)
+    if ok and ue.is_valid(c) then
+      if name == "LedMID" then return c end
+      local ok2, m = pcall(function() return c:GetMaterial(0) end)
+      if ok2 and ue.is_valid(m) then return m end
+    end
+  end
+  return nil
+end
+
+local Look = {}
+Look.__index = Look
+
+function Look:groups() return self.model.groups end
+
+function Look:show(group, on)
+  local any = false
+  for i, s in ipairs(self.model.sections) do
+    if s.group == group then
+      self.component:SetMeshSectionVisible(i - 1, on ~= false)
+      any = true
+    end
+  end
+  if not any then error("the model has no group '" .. tostring(group) .. "'", 2) end
+end
+
+-- Puts the actor's own meshes back and removes the model.
+function Look:remove()
+  if ue.is_valid(self.component) then pcall(function() self.component:K2_DestroyComponent(self.component) end) end
+  for _, c in ipairs(self.hidden) do
+    if ue.is_valid(c) then pcall(function() c:SetVisibility(true, false) end) end
+  end
+  self.hidden = {}
+  if self.actor_key then mesh.looks[self.actor_key] = nil end
+end
+
+mesh.looks = {}   -- actor address -> Look
+
+local function key_of(actor)
+  local ok, a = pcall(function() return actor:GetAddress() end)
+  return ok and a or nil
+end
+
+-- The look a model gave an actor, or nil.
+function mesh.look_of(actor)
+  local k = key_of(actor)
+  local l = k and mesh.looks[k]
+  if l and ue.is_valid(l.component) then return l end
+  return nil
+end
+
+-- opts.keep: names of the actor's mesh components that stay visible, e.g. { "StatusLed" }.
+-- opts.material: a material for the whole model instead of the actor's own one.
+-- opts.plain: use opts.material as it is, without the colours of the file (for the build ghost).
+function mesh.apply(actor, model, opts)
+  opts = opts or {}
+  if not ue.is_valid(actor) then error("not a valid object", 2) end
+  if type(model) ~= "table" or not model.sections then error("not a model from DCT.mesh.load", 2) end
+  local old = mesh.look_of(actor)
+  if old then
+    if old.model == model then return old end
+    old:remove()
+  end
+
+  local class = ue.find_object(PMC) or error("the game has no ProceduralMeshComponent", 0)
+  local meshes = comps(actor, "/Script/Engine.StaticMeshComponent")
+  local material = opts.material or base_material(actor, meshes)
+  local glow = glow_material(actor) or material
+
+  -- Not manual: the engine attaches it to the root with this relative transform.
+  local comp = actor:AddComponentByClass(class, false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 },
+    Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }, false)
+  if not ue.is_valid(comp) then error("can't add a mesh to " .. ue.full_name(actor), 0) end
+  comp:SetCollisionEnabled(0)
+
+  for i, s in ipairs(model.sections) do
+    comp:CreateMeshSection_LinearColor(i - 1, s.vertices, s.triangles, s.normals, s.uvs, s.colors, {}, false)
+    local m = s.glow and glow or material
+    if opts.plain and opts.material then
+      comp:SetMaterial(i - 1, opts.material)
+    elseif m then
+      -- Each material of the file gets the actor's material with its own colour.
+      local c = model.colors[s.material]
+      if c and not s.glow then
+        local ok, mid = pcall(function() return comp:CreateDynamicMaterialInstance(i - 1, m, FName("None")) end)
+        if ok and ue.is_valid(mid) then
+          pcall(function() mid:SetVectorParameterValue(FName("Color"), { R = c[1], G = c[2], B = c[3], A = 1 }) end)
+        else
+          comp:SetMaterial(i - 1, m)
+        end
+      else
+        comp:SetMaterial(i - 1, m)
+      end
+    end
+  end
+
+  local keep = {}
+  for _, name in ipairs(opts.keep or {}) do
+    local ok, c = pcall(function() return actor[name] end)
+    if ok and ue.is_valid(c) then keep[ue.full_name(c)] = true end
+  end
+  local hidden = {}
+  for _, c in ipairs(meshes) do
+    if not keep[ue.full_name(c)] then
+      local ok, vis = pcall(function() return c:IsVisible() end)
+      if ok and vis then
+        c:SetVisibility(false, false)
+        hidden[#hidden + 1] = c
+      end
+    end
+  end
+
+  local look = setmetatable({ actor = actor, model = model, component = comp, hidden = hidden,
+    actor_key = key_of(actor) }, Look)
+  if look.actor_key then mesh.looks[look.actor_key] = look end
+  return look
+end
+
+-- Forgets looks of actors that are gone, e.g. after a load.
+function mesh.forget_gone()
+  for k, l in pairs(mesh.looks) do
+    if not ue.is_valid(l.actor) or not ue.is_valid(l.component) then mesh.looks[k] = nil end
+  end
+end
+
+return mesh
