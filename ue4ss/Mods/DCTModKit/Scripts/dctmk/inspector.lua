@@ -100,34 +100,37 @@ function inspector.describe(obj)
   return out
 end
 
+-- Calls fn(kind, target, object) for every settings class ("settings") and every data asset of the game ("asset"),
+-- and fn("missing", class) for settings classes that are not loaded.
+function inspector.each_target(fn)
+  for _, cls in ipairs(inspector.SETTINGS_CLASSES) do
+    local cdo = ue.cdo(cls)
+    if cdo then fn("settings", "settings:" .. cls, cdo, cls) else fn("missing", cls) end
+  end
+  -- Every loaded data asset of the game (DA_Build_*, DA_Part_*, ...).
+  for _, o in ipairs(ue.find_all("/Script/Engine.DataAsset")) do
+    local path = ue.full_name(o):match("^%S+%s+(/Game/DCT/.+)$")
+    if path and not path:find("Default__", 1, true) then fn("asset", "asset:" .. path, o, path) end
+  end
+end
+
 function inspector.dump_all(out_dir, json)
   util.mkdir(out_dir)
   local summary = { settings = json.array(), assets = json.array(), missing = json.array() }
-
-  local settings = {}
-  for _, cls in ipairs(inspector.SETTINGS_CLASSES) do
-    local cdo = ue.cdo(cls)
-    if cdo then
-      settings["settings:" .. cls] = inspector.describe(cdo)
-      summary.settings[#summary.settings + 1] = cls
+  local settings, assets = {}, {}
+  inspector.each_target(function(kind, target, obj, name)
+    if kind == "missing" then
+      summary.missing[#summary.missing + 1] = target
+    elseif kind == "settings" then
+      settings[target] = inspector.describe(obj)
+      summary.settings[#summary.settings + 1] = name
     else
-      summary.missing[#summary.missing + 1] = cls
+      assets[target] = inspector.describe(obj)
+      summary.assets[#summary.assets + 1] = name
     end
-  end
+  end)
   util.write_file(util.join(out_dir, "settings.json"), json.encode(settings, true))
-
-  -- Every loaded data asset of the game (DA_Build_*, DA_Part_*, ...).
-  local assets = {}
-  for _, o in ipairs(ue.find_all("/Script/Engine.DataAsset")) do
-    local full = ue.full_name(o)
-    local path = full:match("^%S+%s+(/Game/DCT/.+)$")
-    if path and not path:find("Default__", 1, true) then
-      assets["asset:" .. path] = inspector.describe(o)
-      summary.assets[#summary.assets + 1] = path
-    end
-  end
   util.write_file(util.join(out_dir, "assets.json"), json.encode(assets, true))
-
   util.write_file(util.join(out_dir, "summary.json"), json.encode(summary, true))
   return summary
 end

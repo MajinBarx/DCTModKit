@@ -4,7 +4,8 @@
 --   AITycoon/Binaries/Win64/ue4ss/Mods/DCTModKit/   <- this mod
 --   DCTMods/<YourMod>/mod.json                       <- player/modder mods
 --
--- Keys:  Ctrl+F7  reload tweaks/*.json of all mods
+-- Keys:  Ctrl+F6  find a value and copy it as a tweak
+--        Ctrl+F7  reload tweaks/*.json of all mods
 --        Ctrl+F8  dump tweakable game values to DCTMods/_dump/
 --        Ctrl+F9  print mod status and test the code patch helper
 
@@ -56,6 +57,28 @@ local function bind(key, fn)
     ue.in_game_thread(function() util.try("Ctrl+" .. key, fn) end)
   end)
 end
+
+-- Find a value: a menu over the values of the running game. Click one: a line for tweaks/*.json on the clipboard.
+local finder
+bind("F6", function()
+  if not finder then
+    local ui = require("dctmk.ui")
+    local values = require("dctmk.values")
+    local UI = ui.create({ id = "DCTModKit", warn = function(f, ...) util.warn("find a value: " .. f, ...) end })
+    finder = values.menu(UI, function(text)
+      if util.native then
+        local called, ok, msg = pcall(util.native, "clipboard\t" .. text)
+        if called and ok then return true end
+        util.warn("find a value: clipboard: %s", tostring(called and msg or ok))
+      end
+      local out = util.join(mods_dir, "_dump")
+      util.mkdir(out)
+      util.write_file(util.join(out, "tweak.txt"), text .. "\n")
+      return false, "saved to DCTMods/_dump/tweak.txt"
+    end)
+  end
+  finder.toggle()
+end)
 
 bind("F7", function() kit.reload_data() end)
 

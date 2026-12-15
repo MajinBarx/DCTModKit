@@ -90,6 +90,12 @@ local function start()                                   -- with the first menu:
   bind("ESCAPE", function(menu) menu:close() end)
 end
 
+-- True while the player types into a field of an open menu. DCT.key skips the keys of mods then.
+function ui.typing()
+  local f = open_menu and open_menu.field
+  return f ~= nil and valid(f.edit) and f.edit:HasKeyboardFocus()
+end
+
 -- A new world has destroyed the widgets: forget them without touching them.
 function ui.reset()
   lost = lost or open_menu ~= nil
@@ -228,7 +234,8 @@ function ui.create(owner)
 
   -- Menu -------------------------------------------------------------------------------
   -- local menu = DCT.ui.menu({ title = "...", subtitle = "...", width = 640, height = 420, build = function(m) ... end })
-  -- In build: m:section(text), m:toggle(label, get, set), m:stepper(label, get, change), m:button(label, kind, fn)
+  -- In build: m:section(text), m:toggle(label, get, set), m:stepper(label, get, change), m:button(label, kind, fn),
+  -- m:input(hint, changed), m:item(title, detail, value, fn), m:text(text); menu:refresh() builds the list again
 
 
   local Menu = {}
@@ -310,13 +317,102 @@ function ui.create(owner)
     end
   end
 
+  -- A text field above the list, at most one per menu. It has the keyboard when the menu opens.
+  -- changed(text) runs after the player stopped typing for a moment, also for an empty text.
+  function Menu:input(hint, changed, initial)
+    if self.field then return end                        -- menu:refresh() keeps the field and its text
+    local s = UI.style()
+    local edit = new("EditableTextBox", self.tree)
+    optional("text field style", function()
+      local st = edit.WidgetStyle
+      if valid(s.font) then
+        st.TextStyle.Font.FontObject = s.font
+        st.TextStyle.Font.TypefaceFontName = FName("Regular")
+      end
+      st.TextStyle.Font.Size = s.BodySize * UI.font_scale
+      st.TextStyle.ColorAndOpacity = ink(s.Text)
+      st.ForegroundColor = ink(s.Text)
+      st.FocusedForegroundColor = ink(s.Text)
+      st.ReadOnlyForegroundColor = ink(s.TextMuted)
+      st.HintTextStyle.Font.FontObject = st.TextStyle.Font.FontObject
+      st.HintTextStyle.Font.Size = s.BodySize * UI.font_scale
+      st.HintTextStyle.ColorAndOpacity = ink(s.TextMuted)
+      for _, k in ipairs({ "BackgroundImageNormal", "BackgroundImageHovered", "BackgroundImageFocused", "BackgroundImageReadOnly" }) do
+        st[k].TintColor.SpecifiedColor = rgba(0, 0, 0, 0)  -- the rounded box behind it is the background
+      end
+      st.Padding = pad(0)
+    end)
+    if hint then edit:SetHintText(FText(hint)) end
+    if initial and initial ~= "" then edit:SetText(FText(initial)) end
+    local box = UI.box(self.tree, s.InputFill, s.InputOutline, s.SmallCornerRadius, 1, pad(s.SpaceM, 0))
+    box:SetVerticalAlignment(CENTER)
+    box:SetContent(edit)
+    local slot = self.top:AddChildToVerticalBox(sized(self.tree, box, nil, s.ControlHeight))
+    slot:SetPadding(pad(0, s.SpaceL, 0, 0))
+    local f = { edit = edit, text = initial or "", typed = nil }
+    self.field = f
+    f.update = function()                                -- called about 20 times per second
+      local now = edit:GetText():ToString()
+      if now ~= f.text then f.text, f.typed = now, os.clock(); return end
+      if f.typed and os.clock() - f.typed >= 0.25 then
+        f.typed = nil
+        changed(now)
+      end
+    end
+    self.controls[#self.controls + 1] = f
+    if not self.keep then self.keep = {} end
+    self.keep[f] = true
+  end
+
+  -- A row to click: title, a second line (optional) and a value on the right (optional).
+  function Menu:item(title, detail, value, fn)
+    local s, p = UI.style(), panel_style("Card")
+    local line, texts = new("HorizontalBox", self.tree), new("VerticalBox", self.tree)
+    texts:AddChildToVerticalBox(UI.text(self.tree, title, s.BodySize, s.Text, "Regular"))
+    if detail and detail ~= "" then texts:AddChildToVerticalBox(UI.text(self.tree, detail, s.CaptionSize, s.TextMuted, "Regular")) end
+    add_row(line, texts, 0, true)
+    if value ~= nil then add_row(line, UI.text(self.tree, tostring(value), s.BodySize, s.AccentBright, "SemiBold"), s.SpaceM) end
+    local card = UI.box(self.tree, p.fill, p.outline, s.SmallCornerRadius, p.width, pad(s.SpaceL, 6))
+    card:SetVerticalAlignment(CENTER)
+    card:SetContent(line)
+    card:SetVisibility(VISIBLE)                           -- takes the mouse, needed for IsHovered
+    local gap = new("Border", self.tree)
+    gap:SetBrushColor(rgba(0, 0, 0, 0))
+    gap:SetPadding(pad(0, 3, s.SpaceM, 3))
+    gap:SetContent(card)
+    self.list:AddChild(gap)
+    local c = { box = card, fn = fn, fill = p.fill, hover = button_style("Secondary").hover }
+    self.controls[#self.controls + 1] = c
+    return c
+  end
+
+  -- A line of text in the list, e.g. a hint or a result.
+  function Menu:text(value)
+    local s = UI.style()
+    local t = UI.text(self.tree, value, s.SmallSize, s.TextSubtle, "Regular")
+    pcall(function() t:SetAutoWrapText(true) end)
+    self.list:AddChild(t)
+  end
+
+  -- Builds the list and the buttons again with build(m), e.g. after a search. The text field stays.
+  function Menu:refresh()
+    if open_menu ~= self or not valid(self.list) then return end
+    local kept = {}
+    for _, c in ipairs(self.controls) do if self.keep and self.keep[c] then kept[#kept + 1] = c end end
+    self.controls = kept
+    self.list:ClearChildren()
+    self.footer:ClearChildren()
+    self.opts.build(self)
+    self:paint()
+  end
+
   function Menu:button(label, kind, fn)
     return self:button_at(function(w) add_row(self.footer, w, 8) end, label, kind or "Secondary", fn)
   end
 
   function Menu:build(pc)
     local s, p, o = UI.style(), panel_style("Window"), self.opts
-    self.controls = {}
+    self.controls, self.field, self.keep = {}, nil, nil
     local w = new("UserWidget", pc)
     local tree = new("WidgetTree", w)
     w.WidgetTree, self.tree = tree, tree
@@ -344,6 +440,8 @@ function ui.create(owner)
     column:AddChildToVerticalBox(head)
     self:button_at(function(b) add_row(head, b, 8) end, "X", "Ghost", function() self:close() end, s.ControlHeightSmall)
 
+    self.top = new("VerticalBox", tree)                    -- for the text field: does not scroll
+    column:AddChildToVerticalBox(self.top)
     self.list = new("ScrollBox", tree)
     slot = column:AddChildToVerticalBox(self.list)
     slot:SetSize({ SizeRule = 1, Value = 1 })
@@ -377,7 +475,8 @@ function ui.create(owner)
     self.widget:SetVisibility(NO_MOUSE_SELF)
     self.widget:AddToViewport(50)
     open_menu, owner_of_input = self, pc
-    local ok, e = pcall(take_input, pc, self.widget)
+    local focus = self.field and valid(self.field.edit) and self.field.edit or self.widget
+    local ok, e = pcall(take_input, pc, focus)
     if not ok then self:close(); error(e, 0) end
     local widget = self.widget
     ue.loop(50, function()                               -- hover and values, only while this menu is open
@@ -391,7 +490,7 @@ function ui.create(owner)
     if open_menu ~= self then return end
     local widget, pc = self.widget, owner_of_input
     open_menu, owner_of_input = nil, nil
-    self.widget, self.controls = nil, {}
+    self.widget, self.controls, self.field, self.keep = nil, {}, nil, nil
     if valid(pc) then give_back(pc) end
     if valid(widget) then util.try("menu: remove", function() widget:RemoveFromParent() end) end
   end

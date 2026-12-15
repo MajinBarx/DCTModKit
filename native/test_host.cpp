@@ -1,5 +1,6 @@
 // Offline test for dctmk_native.dll: patches a function of this test program.
 #include <windows.h>
+#pragma comment(lib, "user32.lib")
 #include <cstdio>
 #include <atomic>
 #include <fstream>
@@ -31,6 +32,31 @@ static void check(const char* name, bool ok, const std::string& got = "") {
   if (!ok) ++fails;
 }
 static bool has(const std::string& s, const char* t) { return s.find(t) != std::string::npos; }
+
+// Text on the clipboard, or nullopt-like "\x01" when there is none.
+static std::wstring clipboard_text() {
+  std::wstring r = L"\x01";
+  if (!OpenClipboard(nullptr)) return r;
+  if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+    if (const wchar_t* p = static_cast<const wchar_t*>(GlobalLock(h))) { r = p; GlobalUnlock(h); }
+  }
+  CloseClipboard();
+  return r;
+}
+
+static void put_clipboard(const std::wstring& w) {
+  HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+  if (!owner || !OpenClipboard(owner)) { if (owner) DestroyWindow(owner); return; }
+  EmptyClipboard();
+  size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+  if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+    memcpy(GlobalLock(mem), w.c_str(), bytes);
+    GlobalUnlock(mem);
+    if (!SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);
+  }
+  CloseClipboard();
+  DestroyWindow(owner);
+}
 
 int main(int argc, char** argv) {
   std::string dll = argv[1];
@@ -83,6 +109,12 @@ int main(int argc, char** argv) {
   r = call("list\tdir\t" + t + "\\a<b\n"); check("list bad path", has(r, "\terror\t"), r);
 
   r = call("selftest\n"); check("selftest", has(r, "\tok\t"), r);
+  {
+    std::wstring before = clipboard_text();             // the user's clipboard comes back afterwards
+    r = call("clipboard\t{ \"target\": \"settings:X\", \"set\": { \"W\xC3\xBCrfel\": 1.5 } }\n");
+    check("clipboard", has(r, "clipboard\tok\t") && clipboard_text() == L"{ \"target\": \"settings:X\", \"set\": { \"W\u00fcrfel\": 1.5 } }", r);
+    if (before != L"\x01") put_clipboard(before);
+  }
   r = call("probe\tp\t" + find + "\n"); check("probe", has(r, "found once") && fn() == A, r);
   r = call("apply\tx\t1\t" + find + "\t45\t46\n"); check("wrong expect refused", has(r, "differ from") && fn() == A, r);
   r = call("apply\tx\t0\tB9 DE AD BE EF 01\tB9\tB8\n"); check("ambiguous refused", has(r, "not unique"), r);

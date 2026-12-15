@@ -26,6 +26,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <bcrypt.h>
+#pragma comment(lib, "user32.lib")
 #include <algorithm>
 #include <cstdarg>
 #include <cstdint>
@@ -937,6 +938,37 @@ std::string cables_probe(std::string& msg) {
   return "";
 }
 
+// Puts text (UTF-8, one line) on the Windows clipboard. A message-only window owns it: without an
+// owner, SetClipboardData fails after EmptyClipboard.
+std::string do_clipboard(const std::string& text, std::string& msg) {
+  std::wstring w = widen(text);
+  HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+  if (!owner) return "no window for the clipboard";
+  std::string e;
+  bool open = false;
+  for (int i = 0; i < 10 && !(open = OpenClipboard(owner) != 0); ++i) Sleep(10);  // another program may hold it
+  if (!open) {
+    e = "the clipboard is in use by another program";
+  } else {
+    EmptyClipboard();
+    size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    void* p = mem ? GlobalLock(mem) : nullptr;
+    if (!p) {
+      e = "out of memory";
+      if (mem) GlobalFree(mem);
+    } else {
+      memcpy(p, w.c_str(), bytes);
+      GlobalUnlock(mem);
+      if (!SetClipboardData(CF_UNICODETEXT, mem)) { e = "SetClipboardData failed"; GlobalFree(mem); }
+    }
+    CloseClipboard();
+  }
+  DestroyWindow(owner);
+  if (e.empty()) msg = fmt("%zu characters", w.size());
+  return e;
+}
+
 std::wstring own_dir() {
   wchar_t buf[2048];
   DWORD n = GetModuleFileNameW(g_self, buf, 2048);
@@ -1018,6 +1050,9 @@ void run() {
     } else if (a[0] == "test_block") {
       msg = fmt("%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_cable_block)));
 #endif
+    } else if (a[0] == "clipboard" && a.size() == 2) {
+      id = "clipboard";
+      e = do_clipboard(a[1], msg);
     } else if (a[0] == "selftest") {
       e = do_selftest(msg);
     } else {
