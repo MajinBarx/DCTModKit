@@ -18,6 +18,12 @@ claude mcp add dctmk -- "C:\Program Files (x86)\Steam\steamapps\common\DataCente
 
 Use your own game folder. `dctmk_mcp.exe --where` shows which game, mods folder and log it uses.
 
+Without the `claude` command, put a `.mcp.json` into your project folder; Claude Code asks once whether to use it:
+
+```json
+{ "mcpServers": { "dctmk": { "type": "stdio", "command": "C:\\...\\DCTModKit\\mcp\\dctmk_mcp.exe" } } }
+```
+
 To switch it off, write `off` into `mcp.txt` (or delete it) and restart the game.
 
 **Careful:** while it is on, every program on your PC that can write into `DCTMods/_mcp` can run code in the game,
