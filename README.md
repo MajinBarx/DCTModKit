@@ -82,7 +82,7 @@ Only `mod.json` itself is required. All fields are optional, but set at least `i
 |---|---|
 | `id` | Unique name: letters, digits, `_` and `-`. Default: the folder name |
 | `name`, `version`, `author`, `description` | Shown to players. `version` is also used for `requires` |
-| `descriptions` | The description in other languages, e.g. `{ "de": "Was der Mod macht" }`. Only the DCT Launcher uses it; `description` is the fallback |
+| `descriptions` | The description in other languages, e.g. `{ "de": "Was der Mod macht" }`. Only the ModRack Launcher uses it; `description` is the fallback |
 | `enabled` | `false` turns the mod off, whatever `load_order.txt` says. Default: `true` |
 | `main` | Lua file to run, relative to the mod folder. Default: `main.lua` |
 | `min_modkit` | Oldest ModKit version the mod works with |
@@ -258,7 +258,7 @@ The guide is in [docs/ui.md](docs/ui.md), and ExampleMenu shows a small menu. No
 
 #### Settings for players
 
-The [DCT Launcher](https://github.com/MajinBarx/DCT-Launcher) (0.3.0 or newer) shows a settings window for your mod if you
+The [ModRack Launcher](https://github.com/MajinBarx/DCT-Launcher) (formerly DCT Launcher, 0.3.0 or newer) shows a settings window for your mod if you
 describe the settings in `mod.json`. It writes the values to `config.json`, so `DCT.config()` reads them as usual.
 
 ```json
@@ -284,11 +284,11 @@ describe the settings in `mod.json`. It writes the values to `config.json`, so `
 - The limits only apply in the launcher. Players can still edit `config.json` by hand, so check critical values in Lua too.
 - If you use `table.name`, list every value of that table or use a top-level key instead: a table in `config.json`
   replaces the whole default table.
-- "Check this mod" in the launcher names mistakes in the list. Older launchers and the ModKit ignore `settings`.
+- "Check this mod" in DCT Launcher 0.10 and older names mistakes in the list. Older launchers and the ModKit ignore `settings`.
 
-**Defaults:** put a complete, working set of defaults into `DCT.config(defaults)`. `config.json` may be missing (the
-DCT Launcher leaves it out when it packs a mod) or come from an older version without your newest settings. Only the
-top level is merged: a table in `config.json` replaces the whole default table. "Pack as ZIP" also leaves out files and
+**Defaults:** put a complete, working set of defaults into `DCT.config(defaults)`. `config.json` may be missing (DCT Launcher
+0.10 and older leave it out when they pack a mod) or come from an older version without your newest settings. Only the
+top level is merged: a table in `config.json` replaces the whole default table. Their "Pack as ZIP" also leaves out files and
 folders that start with a dot, so an empty folder that only holds `.gitkeep` is not in the ZIP.
 
 **Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`, `ports_restored(obj, id, at_load)`,
@@ -455,7 +455,7 @@ loaded. To keep a DLL off, disable its mod in `load_order.txt`. `DCTMods/dll_mod
 Only install mods with DLLs from people you trust. A DLL can do everything a program on your PC can do, and the ModKit does not
 check what is inside. The Lua code of a mod is not restricted either. Some antivirus tools may flag unsigned DLLs.
 
-**Publishing:** the [community mod list](https://github.com/ModworksDCT/DCT-Mods) of the DCT Launcher does not accept mods with DLLs.
+**Publishing:** the [community mod list](https://github.com/ModworksDCT/DCT-Mods) of the ModRack Launcher does not accept mods with DLLs.
 Publish the source code of your DLL, so that others can check it.
 
 ### What can be changed (excerpt from the dump)
