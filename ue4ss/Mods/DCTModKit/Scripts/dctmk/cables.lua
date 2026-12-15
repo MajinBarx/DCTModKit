@@ -132,6 +132,26 @@ function cables.max_length_of(target)
   return nil
 end
 
+-- A line for logs: the tags Lua sees and what the native hook sees at the same route.
+function cables.describe(target)
+  local route = route_of(target)
+  if not route then return "no cable input" end
+  local parts = {}
+  for i = 1, #route.ComponentTags do
+    local t = route.ComponentTags[i]
+    local ok, ix = pcall(function() return t:GetComparisonIndex() end)
+    parts[#parts + 1] = t:ToString() .. "=" .. tostring(ok and ix or "?")
+  end
+  local base = pcall(name_index) and name_index() or "?"
+  local native = "no native helper"
+  if util.native then
+    local ok, done, msg = pcall(util.native, string.format("cables_peek\t%x", route:GetAddress()))
+    native = ok and tostring(msg) or tostring(done)
+  end
+  return string.format("state %s, lua: base index %s, tags %s | native: %s", cables.state, tostring(base),
+    table.concat(parts, ", "), native)
+end
+
 function cables.status_lines()
   local users = {}
   for id in pairs(cables.users) do users[#users + 1] = id end

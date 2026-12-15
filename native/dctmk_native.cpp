@@ -827,6 +827,23 @@ std::string cables_on(const std::string& name, std::string& msg) {
   return "";
 }
 
+// cables_peek <route address>: what the stubs see at a route component (for logs). Reads safely.
+std::string cables_peek(const std::string& addr, std::string& msg) {
+  uintptr_t r = static_cast<uintptr_t>(strtoull(addr.c_str(), nullptr, 16));
+  struct { uint64_t data; int32_t num, max; } arr{};
+  SIZE_T got = 0;
+  if (!r || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(r + 0x68), &arr, sizeof arr, &got) || got != sizeof arr)
+    return "cannot read the route";
+  msg = fmt("name index %ld, tags %d (max %d):", g_cable_block ? *reinterpret_cast<volatile LONG*>(g_cable_block + kData + kDName) : 0L,
+            arr.num, arr.max);
+  for (int i = 0; i < arr.num && i < 16; ++i) {
+    int32_t n[2] = {};
+    if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(arr.data + 8ull * i), n, sizeof n, &got)) { msg += " ?"; break; }
+    msg += fmt(" %d/%d", n[0], n[1]);
+  }
+  return "";
+}
+
 std::string cables_probe(std::string& msg) {
   std::string e = cable_find();
   if (!e.empty()) return e;
@@ -903,6 +920,8 @@ void run() {
     } else if (a[0] == "cables_on" && a.size() == 2) {
       id = "cables_on";
       e = cables_on(a[1], msg);
+    } else if (a[0] == "cables_peek" && a.size() == 2) {
+      e = cables_peek(a[1], msg);
     } else if (a[0] == "cables_off") {
       e = cables_off(msg);
 #ifdef DCTMK_TEST

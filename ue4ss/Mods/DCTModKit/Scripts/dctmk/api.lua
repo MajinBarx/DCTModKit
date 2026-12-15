@@ -114,6 +114,7 @@ function api.create(mod, kit)
   DCT.cables = {
     max_length = function(target, metres) return cables.max_length(id, target, metres) end,
     max_length_of = cables.max_length_of,
+    describe = cables.describe,
   }
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.
