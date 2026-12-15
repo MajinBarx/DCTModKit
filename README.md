@@ -258,7 +258,7 @@ The guide is in [docs/ui.md](docs/ui.md), and ExampleMenu shows a small menu. No
 
 #### Settings for players
 
-The [ModRack Launcher](https://github.com/MajinBarx/DCT-Launcher) (formerly DCT Launcher, 0.3.0 or newer) shows a settings window for your mod if you
+The [ModRack Launcher](https://github.com/ModworksDCT/DCT-Launcher) (formerly DCT Launcher, 0.3.0 or newer) shows a settings window for your mod if you
 describe the settings in `mod.json`. It writes the values to `config.json`, so `DCT.config()` reads them as usual.
 
 ```json
