@@ -18,6 +18,8 @@ local buildables = {
 buildables.CATALOG = "/Game/DCT/Data/DA_DCT_BuildCatalog.DA_DCT_BuildCatalog"
 buildables.PROGRESSION = "/Game/DCT/Data/DA_DCT_Progression.DA_DCT_Progression"
 local DATA = "/Game/DCT/Data/DA_Build_"
+local THUMBS = "/Game/DCT/UI/Thumbnails/T_Build_"
+local KRL = "/Script/Engine.Default__KismetRenderingLibrary"
 local KSL = "/Script/Engine.Default__KismetSystemLibrary"
 
 -- RF_Public | RF_Standalone | RF_MarkAsRootSet: findable by path, never garbage collected.
@@ -39,7 +41,7 @@ local function check_number(v, what, low, high, whole)
   return v
 end
 
-local function parse(mod, b)
+local function parse(mod, b, mod_dir)
   if type(b) ~= "table" then error("must be an object", 0) end
   for _, key in ipairs({ "id", "base" }) do
     if type(b[key]) ~= "string" or not b[key]:match("^%a[%w_]*$") then
@@ -53,6 +55,14 @@ local function parse(mod, b)
   if b.price ~= nil then e.price = check_number(b.price, "price", 0, 1e12, true) end
   if b.refund ~= nil then e.refund = check_number(b.refund, "refund", 0, 1) end
   if b.unlock_level ~= nil then e.unlock_level = check_number(b.unlock_level, "unlock_level", 1, MAX_LEVEL, true) end
+  if b.picture ~= nil then
+    local f = check_text(b.picture, "picture"):gsub("\\", "/")
+    if f:find("..", 1, true) or f:match("^/") or f:match("^%a:") or not f:lower():match("%.png$") and not f:lower():match("%.jpe?g$") then
+      error("'picture' must be a .png or .jpg file inside the mod folder", 0)
+    end
+    e.picture = util.join(mod_dir, f)
+    if not util.read_file(e.picture) then error("'picture' file not found: " .. f, 0) end
+  end
   return e
 end
 
@@ -62,8 +72,9 @@ function buildables.load_file(mod, path, json)
     error("needs a non-empty 'buildables' list", 0)
   end
   local n = 0
+  local mod_dir = path:gsub("\\", "/"):match("^(.*)/[^/]+/[^/]+$") or "."
   for i, b in ipairs(data.buildables) do
-    local ok, e = pcall(parse, mod, b)
+    local ok, e = pcall(parse, mod, b, mod_dir)
     if not ok then
       util.err("[%s] %s, buildable #%d: %s", mod, path, i, tostring(e))
     elseif buildables.by_id[e.id:lower()] then
@@ -220,6 +231,111 @@ function buildables.ensure()
             e.unlock_level and not e.unlock_error and (", unlocked at level " .. e.unlock_level) or "")
         end
       end
+    end
+  end
+end
+
+-- Build cards -------------------------------------------------------------------
+-- The game finds the picture of a card by the name of the build definition, so a copy has none.
+-- While the build menu is open, cards of new buildables get the picture of their base, or the
+-- mod's own picture.
+
+local function texture_for(e)
+  if ue.is_valid(e.texture) then return e.texture end
+  if e.picture then
+    local krl, world = ue.find_object(KRL), ue.world()
+    local ok, t = pcall(function() return krl:ImportFileAsTexture2D(world, e.picture) end)
+    if ok and ue.is_valid(t) then
+      parts.keep(t, e.def:GetOuter())
+      e.texture = t
+      return t
+    end
+    util.err("[%s] buildable '%s': picture %s can't be loaded, the picture of %s is used", e.mod, e.id, e.picture, e.base)
+    e.picture = nil
+  end
+  local path = THUMBS .. e.base .. ".T_Build_" .. e.base
+  if not ue.find_object(path) then ue.load_asset(path) end
+  e.texture = ue.find_object(path)
+  return e.texture
+end
+
+local function title_of(card)
+  local ok, t = pcall(function() return card.TitleText:GetText():ToString() end)
+  return ok and type(t) == "string" and t:lower() or nil
+end
+
+local function picture_of(card)
+  local ok, r = pcall(function() return card.Picture.Brush.ResourceObject end)
+  return ok and ue.is_valid(r) and r or nil
+end
+
+local function visibility(widget)
+  local ok, v = pcall(function() return widget:GetVisibility() end)
+  return ok and v or nil
+end
+
+-- Returns how many cards were changed.
+function buildables.fix_cards()
+  local by_name = {}
+  for _, e in ipairs(buildables.entries) do
+    if e.state == "active" and ue.is_valid(e.def) then by_name[e.name:lower()] = e end
+  end
+  if next(by_name) == nil then return 0 end
+  -- Looking up all widgets is slow, so the pages are looked up again only now and then.
+  buildables.ticks = (buildables.ticks or 0) + 1
+  local pages = buildables.pages
+  local stale = not pages or buildables.ticks % 8 == 0
+  for _, p in ipairs(pages or {}) do if not ue.is_valid(p) then stale = true end end
+  if stale then
+    pages = FindAllOf("DCTBuildPageWidget") or {}
+    buildables.pages = pages
+  end
+  local fixed = 0
+  for _, page in ipairs(pages) do
+    local ok, shown = pcall(function() return page:IsVisible() end)
+    if ok and shown then
+      local grid = page.Grid
+      local ours, ref = {}, nil
+      for i = 0, grid:GetChildrenCount() - 1 do
+        local card = grid:GetChildAt(i)
+        local e = by_name[title_of(card) or ""]
+        if e then ours[#ours + 1] = { card, e }
+        elseif not ref and picture_of(card) then ref = card end
+      end
+      for _, x in ipairs(ours) do
+        local card, e = x[1], x[2]
+        local tex = texture_for(e)
+        local now = picture_of(card)
+        if tex and not (now and ue.full_name(now) == ue.full_name(tex)) then
+          card.Picture:SetBrushFromTexture(tex, false)
+          if ref then
+            local pv, fv = visibility(ref.Picture), visibility(ref.FallbackBox)
+            if pv then card.Picture:SetVisibility(pv) end
+            if fv then card.FallbackBox:SetVisibility(fv) end
+          end
+          fixed = fixed + 1
+        end
+      end
+    end
+  end
+  return fixed
+end
+
+-- Runs while the game runs, once there are new buildables.
+function buildables.watch_cards()
+  if buildables.watching then return end
+  for _, e in ipairs(buildables.entries) do
+    if e.state == "active" then
+      buildables.watching = true
+      ue.loop(250, function()
+        local ok, err = pcall(buildables.fix_cards)
+        if not ok then
+          util.err("build menu pictures: %s", tostring(err))
+          buildables.watching = false
+          return true
+        end
+      end)
+      return
     end
   end
 end
