@@ -22,7 +22,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.6.0.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.6.1.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -253,7 +253,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 #### In-game UI (experimental)
 
 `DCT.ui` builds menus in the look of the game, with the game's own colours and font. Needs `"min_modkit": "0.5.3"`;
-the text field, rows to click and `menu:refresh()` need `"min_modkit": "0.7.0"`.
+the text field, rows to click and `menu:refresh()` need `"min_modkit": "0.6.1"`.
 The guide is in [docs/ui.md](docs/ui.md), and ExampleMenu shows a small menu. Not tested in co-op yet.
 
 #### Settings for players

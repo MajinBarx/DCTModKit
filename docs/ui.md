@@ -51,11 +51,11 @@ Inside `build(m)`:
 | `m:toggle(label, get, set)` | Switch. `get()` returns the state, `set(on)` changes it |
 | `m:stepper(label, get, change)` | Value with - and +. `get()` returns what to show, `change(-1)` or `change(1)` changes it. Check the limits yourself |
 | `m:button(label, kind, fn)` | Button at the bottom. `kind`: see the `Buttons` table below, default `Secondary` |
-| `m:input(hint, changed, text)` | A text field above the list, one per menu, with the keyboard when the menu opens. `changed(text)` runs when the player stopped typing for a quarter of a second. Needs 0.7.0 |
-| `m:item(title, detail, value, fn)` | A row to click: title, a second line and a value on the right (both optional). Needs 0.7.0 |
-| `m:text(text)` | A line of text in the list, e.g. a hint. Needs 0.7.0 |
+| `m:input(hint, changed, text)` | A text field above the list, one per menu, with the keyboard when the menu opens. `changed(text)` runs when the player stopped typing for a quarter of a second. Needs 0.6.1 |
+| `m:item(title, detail, value, fn)` | A row to click: title, a second line and a value on the right (both optional). Needs 0.6.1 |
+| `m:text(text)` | A line of text in the list, e.g. a hint. Needs 0.6.1 |
 
-`menu:refresh()` (0.7.0) builds the list and the buttons again with your `build` function, e.g. in `changed` after a
+`menu:refresh()` (0.6.1) builds the list and the buttons again with your `build` function, e.g. in `changed` after a
 search. The text field and its text stay. While the player types into it, the keys of mods (`DCT.key`) stay quiet, so
 typing an `E` does not use anything in the game. The ModKit's own search, Ctrl+F6, is built this way
 ([values.lua](../ue4ss/Mods/DCTModKit/Scripts/dctmk/values.lua)):

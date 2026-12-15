@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased (v0.7.0)
+## v0.6.1 – 2026-12-15
 
 - New: **Find a value** (Ctrl+F6), a menu in the game that searches every tweakable value (the same as the Ctrl+F8
   dump) with its value of now. A click copies it as a line for `tweaks/*.json` to the clipboard
+- ExampleBuildables has an author in its `mod.json`
 - `DCT.ui`: a text field (`m:input`), rows to click (`m:item`), lines of text (`m:text`) and `menu:refresh()`.
   While the player types into a field, the keys of mods (`DCT.key`) stay quiet
 
