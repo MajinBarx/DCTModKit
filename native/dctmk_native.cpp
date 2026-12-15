@@ -550,7 +550,7 @@ const char* kGetterTail = "F3 0F 10 40 64 48 83 C4 28 C3";
 // Block of 3 pages near the game: code, data, table of lengths (index = FName number = metres + 1).
 constexpr size_t kStubP = 0x000, kStubV = 0x100, kStubH = 0x200;
 constexpr size_t kData = 0x1000, kDName = 0x00, kDTable = 0x08, kDGetter = 0x10, kDZero = 0x18, kDFuncs = 0x40,
-                 kDUnwP = 0x80, kDUnwV = 0xA0, kDUnwH = 0xC0;
+                 kDUnwP = 0x80, kDUnwV = 0xA0, kDUnwH = 0xC0, kDSeenP = 0x20, kDSeenV = 0x28, kDSeenH = 0x30;
 constexpr size_t kTable = 0x2000;
 uint8_t* g_cable_block = nullptr;
 bool g_cable_found = false;
@@ -668,7 +668,10 @@ struct Emit {
 // loop: cmp [rax],edx / jne next; mov edx,[rax+4] / cmp edx,1001 / ja done; cmp edx,1 / jbe done
 //   mov rax,[table] / maxss xmmN,[rax+rdx*4] / jmp done
 // next: add rax,8 / dec ecx / jne loop
-void emit_lookup(Emit& e, uint8_t* data, int reg, int xmm) {
+void emit_lookup(Emit& e, uint8_t* data, int reg, int xmm, size_t seen) {
+  // Remembers the route it was asked about (for logs): mov [rip+seen],rsi|r14
+  if (reg == 0) e.b({0x48, 0x89, 0x35}); else e.b({0x4C, 0x89, 0x35});
+  e.rip(data + seen);
   if (reg == 0) e.b({0x48, 0x85, 0xF6}); else e.b({0x4D, 0x85, 0xF6});
   e.jcc_done(0x84);
   e.b({0x0F, 0x2F, static_cast<uint8_t>(xmm == 0 ? 0x05 : 0x15)});
@@ -729,14 +732,14 @@ std::string cable_build() {
   // P (planner): movss xmm0,[r15]; push rax; push rcx; push rdx; <lookup rsi xmm0>; pop rdx; pop rcx; pop rax; ret
   Emit e{b + kStubP};
   e.b({0xF3, 0x41, 0x0F, 0x10, 0x07, 0x50, 0x51, 0x52});
-  emit_lookup(e, d, 0, 0);
+  emit_lookup(e, d, 0, 0, kDSeenP);
   e.done();
   e.b({0x5A, 0x59, 0x58, 0xC3});
   uint8_t* endP = e.p;
   // V (check): movss xmm2,[rax]; push rax/rcx/rdx; <lookup rsi xmm2>; comiss xmm2,xmm1; pop rdx/rcx/rax; ret
   e = Emit{b + kStubV};
   e.b({0xF3, 0x0F, 0x10, 0x10, 0x50, 0x51, 0x52});
-  emit_lookup(e, d, 0, 2);
+  emit_lookup(e, d, 0, 2, kDSeenV);
   e.done();
   e.b({0x0F, 0x2F, 0xD1, 0x5A, 0x59, 0x58, 0xC3});
   uint8_t* endV = e.p;
@@ -744,7 +747,7 @@ std::string cable_build() {
   e = Emit{b + kStubH};
   e.b({0x50, 0x51, 0x52, 0x48, 0x83, 0xEC, 0x20, 0xFF, 0x15});
   e.rip(d + kDGetter);
-  emit_lookup(e, d, 1, 0);
+  emit_lookup(e, d, 1, 0, kDSeenH);
   e.done();
   e.b({0x48, 0x83, 0xC4, 0x20, 0x5A, 0x59, 0x58, 0xC3});
   uint8_t* endH = e.p;
@@ -834,6 +837,12 @@ std::string cables_peek(const std::string& addr, std::string& msg) {
   SIZE_T got = 0;
   if (!r || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(r + 0x68), &arr, sizeof arr, &got) || got != sizeof arr)
     return "cannot read the route";
+  std::string seen = "";
+  if (g_cable_block) {
+    auto* d = g_cable_block + kData;
+    seen = fmt(" | last seen: planner %llx, check %llx, display %llx", *reinterpret_cast<unsigned long long*>(d + kDSeenP),
+               *reinterpret_cast<unsigned long long*>(d + kDSeenV), *reinterpret_cast<unsigned long long*>(d + kDSeenH));
+  }
   msg = fmt("name index %ld, tags %d (max %d):", g_cable_block ? *reinterpret_cast<volatile LONG*>(g_cable_block + kData + kDName) : 0L,
             arr.num, arr.max);
   for (int i = 0; i < arr.num && i < 16; ++i) {
@@ -841,6 +850,7 @@ std::string cables_peek(const std::string& addr, std::string& msg) {
     if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(arr.data + 8ull * i), n, sizeof n, &got)) { msg += " ?"; break; }
     msg += fmt(" %d/%d", n[0], n[1]);
   }
+  msg += seen;
   return "";
 }
 

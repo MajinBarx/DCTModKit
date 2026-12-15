@@ -148,8 +148,27 @@ function cables.describe(target)
     local ok, done, msg = pcall(util.native, string.format("cables_peek\t%x", route:GetAddress()))
     native = ok and tostring(msg) or tostring(done)
   end
-  return string.format("state %s, lua: base index %s, tags %s | native: %s", cables.state, tostring(base),
-    table.concat(parts, ", "), native)
+  -- Name the routes the hook saw last.
+  local head, seen = native:match("^(.-)( | last seen:.*)$")
+  if not seen then head, seen = native, "" end
+  for hex in seen:gmatch("%x%x%x%x%x+") do
+    local want = tonumber(hex, 16)
+    if want and want ~= 0 then
+      local who = "not a cable route"
+      for _, r in ipairs(FindAllOf("DCTCableRouteComponent") or {}) do
+        if r:GetAddress() == want then
+          local ok, owner = pcall(function() return r:GetOwner() end)
+          who = ue.full_name(r):match("([^%.:]+%.[^%.:]+)$") or ue.full_name(r)
+          if ok and ue.is_valid(owner) then pcall(function() who = who .. " of '" .. owner.DeviceName:ToString() .. "'" end) end
+          break
+        end
+      end
+      seen = seen:gsub(hex, hex .. " (" .. who .. ")", 1)
+    end
+  end
+  native = head .. seen
+  return string.format("state %s, lua: base index %s, tags %s, route %x | native: %s", cables.state, tostring(base),
+    table.concat(parts, ", "), route:GetAddress(), native)
 end
 
 function cables.status_lines()
