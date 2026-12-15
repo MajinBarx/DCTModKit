@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v0.6.0)
+## v0.6.0 – 2026-12-15
 
 - New buildables without code: `buildables/*.json` copies an existing buildable with its own name, description, price,
   refund, build menu tab, unlock level and picture. Placed objects get the new name
