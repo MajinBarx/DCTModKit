@@ -5,7 +5,7 @@ so set `"min_modkit": "0.5.3"` in your `mod.json`. Values are from game build 27
 
 | What | State |
 |---|---|
-| Own widgets, rounded boxes, the game's font ([prompt of Outdoor Area](https://github.com/MajinBarx/DCT-OutdoorArea/blob/main/OutdoorArea/hint.lua)) | **Works in game** |
+| Own widgets, rounded boxes, the game's font ([prompt of Outdoor Area](https://github.com/ModworksDCT/DCT-OutdoorArea/blob/main/OutdoorArea/hint.lua)) | **Works in game** |
 | Colours and sizes of the game's style | **Read from the running game** (value dump) |
 | `DCT.ui.menu`: window, buttons, switches, mouse and Esc | **Works in game**, also after loading another save. Co-op is not tested |
 | Reading the colours per kind of panel and button | **Works in game** (9 kinds of panels, 8 of buttons) |

@@ -455,7 +455,7 @@ loaded. To keep a DLL off, disable its mod in `load_order.txt`. `DCTMods/dll_mod
 Only install mods with DLLs from people you trust. A DLL can do everything a program on your PC can do, and the ModKit does not
 check what is inside. The Lua code of a mod is not restricted either. Some antivirus tools may flag unsigned DLLs.
 
-**Publishing:** the [community mod list](https://github.com/MajinBarx/DCT-Mods) of the DCT Launcher does not accept mods with DLLs.
+**Publishing:** the [community mod list](https://github.com/ModworksDCT/DCT-Mods) of the DCT Launcher does not accept mods with DLLs.
 Publish the source code of your DLL, so that others can check it.
 
 ### What can be changed (excerpt from the dump)
