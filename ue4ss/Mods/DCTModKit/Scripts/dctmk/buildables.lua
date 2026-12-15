@@ -2,7 +2,7 @@
 --
 --   { "buildables": [ { "id": "FiberCabinet", "base": "NetworkSwitch8", "name": "Fiber cabinet",
 --                       "description": "...", "price": 4500, "category": "Cable management",
---                       "unlock_level": 4 } ] }
+--                       "unlock_level": 4, "outputs": 30 } ] }
 --
 -- A new buildable is a copy of an existing build definition in memory, added to the game's build
 -- catalog right after its base. It places the same actor as its base.
@@ -11,6 +11,8 @@ local ue = require("dctmk.ue")
 local parts = require("dctmk.parts")
 local mesh = require("dctmk.mesh")
 local cables = require("dctmk.cables")
+local ports = require("dctmk.ports")
+local events = require("dctmk.events")
 
 local buildables = {
   entries = {},   -- { mod, id, base, name, description, price, refund, category, unlock_level, state, error }
@@ -61,6 +63,7 @@ local function parse(mod, b, mod_dir)
     e.max_cable_m = check_number(b.max_cable_m, "max_cable_m", 1, 1000, true)
     cables.users[mod] = true
   end
+  if b.outputs ~= nil then e.outputs = check_number(b.outputs, "outputs", 1, 128, true) end
   if b.picture ~= nil then
     local f = check_text(b.picture, "picture"):gsub("\\", "/")
     if f:find("..", 1, true) or f:match("^/") or f:match("^%a:") or not f:lower():match("%.png$") and not f:lower():match("%.jpe?g$") then
@@ -386,6 +389,75 @@ function buildables.placed(id)
   return out
 end
 
+-- Extra outputs ("outputs"). The game does not save them, and when a save loads it moves a cable on an
+-- extra output down to the last own output unless the outputs are back right after BeginPlay. At
+-- BeginPlay the object is not yet in BaquBuildManager.Placed: its record comes a moment later, before
+-- the next object's BeginPlay. So every BeginPlay looks at the newest records for objects that began
+-- before. fix_names catches the rest (newly built objects, the last object of a save).
+local function give_outputs(actor, e, early)
+  if not e.outputs or e.outputs_error then return false end
+  local n = ports.count(actor)
+  if not n or n >= e.outputs then return false end
+  local ok, made = pcall(ports.add, actor, e.outputs)
+  if not ok then
+    e.outputs_error = tostring(made)
+    util.err("[%s] buildable '%s': extra outputs not added: %s", e.mod, e.id, e.outputs_error)
+    return false
+  end
+  events.emit("ports_restored", actor, e.id, early)
+  return true
+end
+
+local waiting = {}   -- objects with outputs whose BeginPlay ran, not yet found in Placed: { address = actor }
+local waiting_n = 0
+
+local function look_at_newest(m)
+  local ours = {}
+  for _, e in ipairs(buildables.entries) do
+    local a = e.outputs and e.state == "active" and ue.is_valid(e.def) and address(e.def)
+    if a then ours[a] = e end
+  end
+  local list = m.Placed
+  local n = #list
+  for i = n, math.max(1, n - 3), -1 do
+    local r = list[i]
+    local a = address(r.Actor)
+    local actor = a and waiting[a]
+    if actor then
+      waiting[a] = nil
+      waiting_n = waiting_n - 1
+      local e = ours[address(r.Definition) or false]
+      if e and ue.is_valid(actor) then give_outputs(actor, e, true) end
+    end
+  end
+end
+
+local function on_begin_play(actor)
+  if waiting_n > 0 or ports.count(actor) then
+    if ports.count(actor) then
+      local a = address(actor)
+      if a and not waiting[a] then
+        if waiting_n >= 16 then waiting, waiting_n = {}, 0 end
+        waiting[a] = actor
+        waiting_n = waiting_n + 1
+      end
+    end
+    local m = manager()
+    if m then look_at_newest(m) end
+  end
+end
+
+function buildables.watch_outputs()
+  if buildables.outputs_hooked then return end
+  for _, e in ipairs(buildables.entries) do
+    if e.outputs then
+      buildables.outputs_hooked = true
+      ue.on_begin_play(on_begin_play)
+      return
+    end
+  end
+end
+
 -- Gives placed objects their name and model. Returns how many objects were changed.
 function buildables.fix_names()
   local fixed = 0
@@ -406,6 +478,7 @@ function buildables.fix_names()
       end
       fixed = fixed + 1
     end
+    if e.outputs and give_outputs(actor, e, false) then fixed = fixed + 1 end
     if e.model and not mesh.look_of(actor) then
       local mok, err = pcall(mesh.apply, actor, e.model, { keep = e.model_keep })
       if mok then

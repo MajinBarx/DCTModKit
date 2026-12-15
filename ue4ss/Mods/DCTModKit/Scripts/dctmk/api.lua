@@ -9,6 +9,7 @@ local dlls = require("dctmk.dlls")
 local buildables = require("dctmk.buildables")
 local mesh = require("dctmk.mesh")
 local cables = require("dctmk.cables")
+local ports = require("dctmk.ports")
 local ui = require("dctmk.ui")
 local json = require("dctmk.json")
 
@@ -99,6 +100,20 @@ function api.create(mod, kit)
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
   DCT.buildable = buildables.definition -- build definition of a new buildable from buildables/*.json
   DCT.placed = buildables.placed         -- placed objects of a new buildable in the current world
+
+  -- Extra cable outputs. The game does not save them: a mod gives them back in DCT.on_begin_play,
+  -- right after the device's BeginPlay, or a cable on an extra output moves down when a save loads.
+  DCT.ports = {
+    add = ports.add,       -- DCT.ports.add(device, total, { at = { {x=,y=,z=}, ... }, step = 8 })
+    count = ports.count,   -- outputs of a device, or nil
+  }
+  -- fn(actor) right after the BeginPlay of every actor (also while a save loads). Keep it short.
+  function DCT.on_begin_play(fn)
+    return ue.on_begin_play(function(actor)
+      local ok, e = pcall(fn, actor)
+      if not ok then util.err("[%s] on_begin_play: %s", id, tostring(e)) end
+    end)
+  end
 
   -- Own 3D models (OBJ files in the mod folder) for placed objects.
   DCT.mesh = {

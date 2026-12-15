@@ -374,6 +374,8 @@ local function emit_map_loaded(world)
 end
 
 function kit.wire_game()
+  -- Extra outputs of new buildables must be back right after BeginPlay when a save loads.
+  util.try("extra outputs", buildables.watch_outputs)
   ue.on_map_loaded(function(world)
     deliveries.reset()
     ui.reset()

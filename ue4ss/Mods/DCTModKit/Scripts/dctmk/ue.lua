@@ -267,6 +267,23 @@ function ue.register_hook(fn_path, pre, post)
   return call("RegisterHook", fn_path, pre, post)
 end
 
+-- fn(actor) right after an actor's BeginPlay, on the game thread. One hook for the whole kit.
+local begin_play = nil
+function ue.on_begin_play(fn)
+  if begin_play then begin_play[#begin_play + 1] = fn; return true end
+  if type(_G.RegisterBeginPlayPostHook) ~= "function" then
+    util.warn("RegisterBeginPlayPostHook not available in this UE4SS build")
+    return false
+  end
+  begin_play = { fn }
+  RegisterBeginPlayPostHook(function(ctx)
+    local ok, actor = pcall(function() return ctx:get() end)
+    if not ok or not actor then return end
+    for _, f in ipairs(begin_play) do util.try("BeginPlay", f, actor) end
+  end)
+  return true
+end
+
 function ue.on_map_loaded(fn)
   if type(_G.RegisterLoadMapPostHook) == "function" then
     RegisterLoadMapPostHook(function(engine, world)
