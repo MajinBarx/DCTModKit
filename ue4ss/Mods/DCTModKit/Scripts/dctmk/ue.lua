@@ -204,6 +204,20 @@ local function is_alive(obj)
   return not ok or alive ~= false
 end
 
+-- Valid and not destroyed. For mods: DCT.valid(obj).
+function ue.valid(obj) return ue.is_valid(obj) and is_alive(obj) end
+
+-- The company level, the same for all players of a co-op game. nil without a save.
+function ue.company_level()
+  local state = ue.find_current("DCTGameState")
+  if not state then return nil end
+  local ok, level = pcall(function()
+    local p = state.Progression
+    return ue.is_valid(p) and p:GetLevel() or nil
+  end)
+  return ok and math.tointeger(level) or nil
+end
+
 -- world: address of the current world, or nil if there is none.
 local function is_current(obj, world)
   if not is_alive(obj) then return false end

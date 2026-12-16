@@ -242,6 +242,8 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.test(name, fn)` | A test an AI assistant can run in the game, see [AI assistants (MCP)](docs/mcp.md) |
 | `DCT.on_begin_play(fn)` | `fn(actor)` right after the BeginPlay of every actor, also while a save loads. Keep it short |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
+| `DCT.valid(obj)` | `true` if the object exists and is not destroyed. UE4SS' own `obj:IsValid()` still accepts destroyed objects for up to a minute |
+| `DCT.level()` | The company level (the same for all players of a co-op game), `nil` without a save |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
 | `DCT.dll(file)` | Loads a DLL from the mod's `dll` folder, see [DLL mods](#dll-mods-dlldll-experimental) |
@@ -250,6 +252,21 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.export(t)`, `DCT.import(id)`, `DCT.is_loaded(id)` | Cooperation between mods |
 | `DCT.json.decode/encode`, `DCT.json.array(t)` | JSON; `array` marks a table as a list so it is written as `[]` even when empty |
 | `require("module")` | Looks for `module.lua` in the mod's own folder first |
+
+#### Pitfalls
+
+Seen in the game. Thanks to 3vilGn0m3 for several of them.
+
+- **Nothing in the main menu:** don't load or change game objects before `game_ready`. In one mod that froze the game.
+- **Instanced meshes:** don't move single instances, such as the rails of a cable tray. That was followed by a graphics
+  card crash when the object was picked up, and the game undoes it when it rebuilds the object. Change the whole
+  component instead.
+- **The build preview:** ask `DCT.player().Builder` for the one the player holds (`:IsSessionActive()`, `.Preview`).
+  An old preview can stay in memory for minutes after placing.
+- **Destroyed objects** stay in memory for up to a minute: check them with `DCT.valid(obj)`.
+- **Buildables stand on the floor:** the game puts everything on the grid at floor height, wherever the player aims.
+  Things that hang, like the game's cable trays, set their height themselves.
+- **Key binds:** use `DCT.key`, not UE4SS' `RegisterKeyBind`, which runs on a second thread.
 
 #### In-game UI (experimental)
 

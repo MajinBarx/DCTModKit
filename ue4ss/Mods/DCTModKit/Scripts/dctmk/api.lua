@@ -104,6 +104,8 @@ function api.create(mod, kit)
   DCT.has_authority = ue.has_authority
   function DCT.game_state() return ue.find_current("DCTGameState") end
   DCT.player = ue.local_player
+  DCT.valid = ue.valid               -- DCT.valid(obj): exists and is not destroyed
+  DCT.level = ue.company_level       -- company level, nil without a save
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
   DCT.buildable = buildables.definition -- build definition of a new buildable from buildables/*.json
   DCT.placed = buildables.placed         -- placed objects of a new buildable in the current world

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New: `DCT.valid(obj)`, true if an object exists and is not destroyed, and `DCT.level()`, the company level. Thanks
+  to 3vilGn0m3: both come from his Ceiling Shelf mod
+- New: a "Pitfalls" section in the README with things seen in the game, several of them from 3vilGn0m3
+
 ## v0.7.1 – 2026-12-16
 
 - Fixed: key binds could crash the game together with a hook. UE4SS runs `RegisterKeyBind` on its own thread, in
