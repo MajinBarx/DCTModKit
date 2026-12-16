@@ -120,6 +120,7 @@ function api.create(mod, kit)
   DCT.language = toast.language      -- "en", "de", ...: the language the game shows
   DCT.aim = play.aim                 -- actor, info = DCT.aim{ reach = 500, through = false }
   DCT.placed_owner = play.placed_owner -- the built thing an actor belongs to
+  DCT.game_uses_e = play.game_uses_e -- true, "cable"/"socket"/"menu" when E belongs to the game right now
   DCT.money = play.money
   DCT.add_money = play.add_money     -- DCT.add_money(5000, "other"): host only
   DCT.spend_money = play.spend_money -- true when paid; host only

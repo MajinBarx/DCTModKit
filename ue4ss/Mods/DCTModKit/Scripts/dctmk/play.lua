@@ -87,11 +87,37 @@ function play.aim(opts)
         distance = hit.Distance,
         component = ue.valid(component) and component or nil,
         placed = placed,
+        socket = play.is_socket(component) or nil,   -- true when it is a cable socket
       }
     end
     ignore[#ignore + 1] = thing
   end
   return nil
+end
+
+-- Is E (or the use key) the game's own right now? true and why: "cable" while the player carries a cable, "socket"
+-- while they look at a cable socket, "menu" while the mouse cursor shows (a game screen or another menu is open).
+-- A mod with its own menu on E opens it only when this gives false. Idea from GlasfaserSchrank by shinobiofgloom (MIT).
+function play.game_uses_e()
+  local pc = ue.local_player()
+  if not ue.valid(pc) then return true, "menu" end
+  local ok, cursor = pcall(function() return pc.bShowMouseCursor end)
+  if ok and cursor == true then return true, "menu" end
+  local pawn = pc.Pawn
+  if ue.valid(pawn) then
+    local cok, src = pcall(function() return pawn.CarriedCableSource end)
+    if cok and ue.valid(src) then return true, "cable" end
+  end
+  local aok, _, info = pcall(play.aim)
+  if aok and info and play.is_socket(info.component) then return true, "socket" end
+  return false
+end
+
+-- A cable socket's catch area: the game names it ..._Catch.
+function play.is_socket(component)
+  if not ue.valid(component) then return false end
+  local ok, name = pcall(function() return component:GetFName():ToString() end)
+  return ok and type(name) == "string" and name:find("_Catch", 1, true) ~= nil
 end
 
 -- Vetoes on building ------------------------------------------------------------------

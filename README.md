@@ -251,7 +251,8 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.level()` | The company level (the same for all players of a co-op game), `nil` without a save |
 | `DCT.toast(text, kind)` | A message in the game's notification corner, on this PC only. `kind`: `info` (default), `success`, `warning`, `error`. All mods share one queue, 0.7 s apart, because the game merges messages of the same moment |
 | `DCT.language()` | The language the game shows, as two letters: `"en"`, `"de"`, ... (`"en"` if it can't be read) |
-| `DCT.aim(opts)` | What the player looks at: `actor, info`. `info` has `location`, `distance`, `component` and `placed` (the built thing it belongs to, a part counts as its rack). `opts.reach` in cm (default: the game's reach); `opts.through = true`: the first built thing behind walls and other objects |
+| `DCT.game_uses_e()` | `true` and why (`"cable"`, `"socket"`, `"menu"`) while E belongs to the game: the player carries a cable, looks at a cable socket, or the mouse cursor shows. Ask it before opening an own menu on E |
+| `DCT.aim(opts)` | What the player looks at: `actor, info`. `info` has `location`, `distance`, `component`, `placed` (the built thing it belongs to, a part counts as its rack) and `socket` (`true` on a cable socket). `opts.reach` in cm (default: the game's reach); `opts.through = true`: the first built thing behind walls and other objects |
 | `DCT.placed_owner(actor)` | The built thing an actor belongs to, or `nil` |
 | `DCT.on_can_place(fn)` | A veto on building: `fn(request)` returns `nil` to allow, or the text the player sees. `request` has `Definition`, `Transform`, `Builder` and `MoveTarget` (set while moving). It runs every frame while the player holds a preview: keep it quick. The first veto wins |
 | `DCT.money()` | The company's money, `nil` without a save |
@@ -287,6 +288,8 @@ Seen in the game. Thanks to 3vilGn0m3 and Shinobi for several of them.
 - **Buildables stand on the floor:** the game puts everything on the grid at floor height, wherever the player aims.
   Things that hang, like the game's cable trays, set their height themselves.
 - **Key binds:** use `DCT.key`, not UE4SS' `RegisterKeyBind`, which runs on a second thread.
+- **An own menu on E:** the game uses E to take and plug cables. Open the menu only when `DCT.game_uses_e()` is
+  `false`, or the player can't plug a cable at your object.
 - **Toasts:** the game merges notifications that come in the same moment, so only the last ones show. `DCT.toast` waits
   between them.
 - **Stacking:** switching `Placement.bAllowStacking` off while the player aims does not stop a stack from growing.

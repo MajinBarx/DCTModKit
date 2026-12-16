@@ -8,7 +8,9 @@
   e.g. until the player bought them
 - New: `DCT.cables.look(obj, { color, plug, radius })` gives the cable into an object its own colour and thickness,
   e.g. an orange fiber uplink
-- Thanks to Shinobi: all three come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
+- New: `DCT.game_uses_e()` tells whether E belongs to the game right now (cable in hand, cable socket aimed at, a
+  menu open); `DCT.aim` gives `info.socket`. A new pitfall in the README: an own menu on E
+- Thanks to Shinobi: all four come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
 
 ## v0.8.1 – 2026-12-16
 
