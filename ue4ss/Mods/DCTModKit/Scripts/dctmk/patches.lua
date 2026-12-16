@@ -203,6 +203,14 @@ function patches.sync(allow)
   end
 end
 
+function patches.state_of(mod_id)
+  local out = { approved = approved()[mod_id] == true, groups = {} }
+  for _, g in ipairs(patches.groups) do
+    if g.mod == mod_id then out.groups[#out.groups + 1] = { file = g.file, state = g.state, error = g.error } end
+  end
+  return out
+end
+
 -- Undoes everything and forgets the loaded files (hot reload).
 function patches.clear()
   for _, g in ipairs(patches.groups) do

@@ -174,9 +174,20 @@ function ui.create(owner)
 
   -- Widgets ----------------------------------------------------------------------------
 
+  -- With a name that already exists in the same outer, the engine returns that object instead of a new one,
+  -- e.g. when another mod picked the same names. So the name is checked first.
+  local function free_name(class, outer)
+    local path = ue.full_name(outer):match("^%S+%s+(.+)$")
+    for _ = 1, 100 do
+      count = count + 1
+      local name = owner.id .. "_" .. class .. count
+      if not path or not ue.find_object(path .. "." .. name) then return name end
+    end
+    error("no free name for a " .. class, 0)
+  end
+
   local function new(class, outer)
-    count = count + 1
-    local o = StaticConstructObject(StaticFindObject("/Script/UMG." .. class), outer, FName(owner.id .. "_" .. class .. count))
+    local o = StaticConstructObject(StaticFindObject("/Script/UMG." .. class), outer, FName(free_name(class, outer)))
     if not valid(o) then error("could not create " .. class, 0) end
     return o
   end
@@ -235,6 +246,7 @@ function ui.create(owner)
 
   -- Menu -------------------------------------------------------------------------------
   -- local menu = DCT.ui.menu({ title = "...", subtitle = "...", width = 640, height = 420, build = function(m) ... end })
+  -- Optional: close_button = false (no X; Escape still closes), over_game_ui = true (see Menu:open)
   -- In build: m:section(text), m:toggle(label, get, set), m:stepper(label, get, change), m:button(label, kind, fn),
   -- m:input(hint, changed), m:item(title, detail, value, fn), m:text(text); menu:refresh() builds the list again
 
@@ -441,7 +453,9 @@ function ui.create(owner)
     if o.subtitle then titles:AddChildToVerticalBox(UI.text(tree, o.subtitle, s.SmallSize, s.TextSubtle, "Regular")) end
     add_row(head, titles, 0, true)
     column:AddChildToVerticalBox(head)
-    self:button_at(function(b) add_row(head, b, 8) end, "X", "Ghost", function() self:close() end, s.ControlHeightSmall)
+    if o.close_button ~= false then
+      self:button_at(function(b) add_row(head, b, 8) end, "X", "Ghost", function() self:close() end, s.ControlHeightSmall)
+    end
 
     self.top = new("VerticalBox", tree)                    -- for the text field: does not scroll
     column:AddChildToVerticalBox(self.top)
@@ -469,10 +483,15 @@ function ui.create(owner)
   end
 
   -- Returns false when there is no player, or when a menu of the game or of a mod is already open.
+  -- With opts.over_game_ui = true it also opens while the game shows its mouse cursor (main menu, a game window),
+  -- and leaves the cursor on when it closes.
   function Menu:open()
     if open_menu then return false end
     local pc = ue.local_player()
-    if not valid(pc) or pc.bShowMouseCursor then return false end
+    if not valid(pc) then return false end
+    local had_cursor = pc.bShowMouseCursor == true
+    if had_cursor and not self.opts.over_game_ui then return false end
+    self.had_cursor = had_cursor
     self.widget = self:build(pc)                         -- new each time: never keeps widgets of an old world
     self.widget.bIsFocusable = true
     self.widget:SetVisibility(NO_MOUSE_SELF)
@@ -494,7 +513,14 @@ function ui.create(owner)
     local widget, pc = self.widget, owner_of_input
     open_menu, owner_of_input = nil, nil
     self.widget, self.controls, self.field, self.keep = nil, {}, nil, nil
-    if valid(pc) then give_back(pc) end
+    if valid(pc) then
+      if self.had_cursor then
+        util.try("menu: input of the game", function() library():SetInputMode_GameAndUIEx(pc, nil, 0, false, false) end)
+      else
+        give_back(pc)
+      end
+    end
+    self.had_cursor = nil
     if valid(widget) then util.try("menu: remove", function() widget:RemoveFromParent() end) end
   end
 

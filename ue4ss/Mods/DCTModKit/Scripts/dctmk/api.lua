@@ -16,6 +16,7 @@ local mcp = require("dctmk.mcp")
 local native_hooks = require("dctmk.native_hooks")
 local keys = require("dctmk.keys")
 local toast = require("dctmk.toast")
+local patches = require("dctmk.patches")
 
 local api = { VERSION = "0.7.1" }
 
@@ -50,16 +51,22 @@ function api.create(mod, kit)
 
   -- Hooks a reflected game function, e.g. "/Script/AITycoon.DCTServerRack:SomeFunction".
   -- Handlers are wrapped in pcall; errors are logged, not thrown into the game.
+  -- DCT.unhook(fn_path) switches this mod's handlers on fn_path off again. They stay registered in UE4SS but do
+  -- nothing: UE4SS' own UnregisterHook is not used, so it can't remove another mod's hook by mistake.
+  local hooks_off = {}
   function DCT.hook(fn_path, pre, post)
+    local gen = (hooks_off[fn_path] or 0)
     local function wrap(f, phase)
       if not f then return nil end
       return function(...)
+        if (hooks_off[fn_path] or 0) ~= gen then return end
         local ok, e = pcall(f, ...)
         if not ok then util.err("[%s] hook %s (%s): %s", id, fn_path, phase, tostring(e)) end
       end
     end
     return ue.register_hook(fn_path, wrap(pre, "pre") or function() end, wrap(post, "post"))
   end
+  function DCT.unhook(fn_path) hooks_off[fn_path] = (hooks_off[fn_path] or 0) + 1 end
 
   -- Events that native hooks of DLL mods post (dctmk_hooks.h: dctmk.event(name, text)). fn(text) runs on the game thread.
   function DCT.on_native(name, fn) native_hooks.on(id, name, fn) end
@@ -153,6 +160,20 @@ function api.create(mod, kit)
     tweaks.add_entry(id, entry)
     kit.request_reapply()
   end
+  -- Takes back all tweaks of this mod, from Lua and from tweaks/*.json; the game's values return.
+  -- DCT.reload() reads the files again. Returns how many were removed.
+  function DCT.untweak()
+    local n = tweaks.remove_mod(id)
+    if n > 0 then kit.request_reapply() end
+    return n
+  end
+  -- Applies all tweaks again from the game's values, e.g. after changing what DCT.tweak gets.
+  DCT.reapply = kit.request_reapply
+  -- Like Ctrl+F7: reads tweaks/*.json and patches/*.json of all mods again, then sends "data_reloaded".
+  DCT.reload = kit.request_reload
+  -- { approved = true/false, groups = { { file =, state = "loaded"|"active"|"failed", error = } } } for this mod's
+  -- patches/*.json. approved: the player allowed code changes for this mod.
+  function DCT.patch_state() return patches.state_of(id) end
 
   -- Config --------------------------------------------------------------------
   -- Reads <mod>/config.json merged over `defaults`. Missing file -> defaults.

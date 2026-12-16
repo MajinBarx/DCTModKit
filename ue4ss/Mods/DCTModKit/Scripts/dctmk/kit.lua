@@ -342,6 +342,16 @@ function kit.reload_data()
   events.emit("data_reloaded")
 end
 
+-- For mods (DCT.reload): one reload, a moment later, also when asked from inside "data_reloaded".
+function kit.request_reload()
+  if kit.reload_pending then return end
+  kit.reload_pending = true
+  ue.delay(200, function()
+    kit.reload_pending = false
+    util.try("reloading data", kit.reload_data)
+  end)
+end
+
 function kit.status_text()
   local lines = { "DCT ModKit " .. api.VERSION .. " - mods:" }
   local ids = {}

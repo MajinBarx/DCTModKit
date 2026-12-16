@@ -193,6 +193,16 @@ function tweaks.revert()
   tweaks.order = {}
 end
 
+-- Removes every entry of one mod. The values come back with the next reapply (revert first).
+function tweaks.remove_mod(mod_id)
+  local kept, n = {}, 0
+  for _, e in ipairs(tweaks.entries) do
+    if e.mod == mod_id then n = n + 1 else kept[#kept + 1] = e end
+  end
+  tweaks.entries = kept
+  return n
+end
+
 function tweaks.clear()
   tweaks.revert()
   tweaks.entries = {}

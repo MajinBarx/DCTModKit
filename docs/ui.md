@@ -35,8 +35,8 @@ DCT.key("HOME", function() if menu:is_open() then menu:close() else menu:open() 
 
 | Function | Purpose |
 |---|---|
-| `DCT.ui.menu(options)` | Describes a menu. `title` and `build` are required; `subtitle`, `width` (640) and `height` (420) are optional |
-| `menu:open()` | Builds and shows the menu. Returns `false` without a player, or while a menu of the game or of any mod is open |
+| `DCT.ui.menu(options)` | Describes a menu. `title` and `build` are required; `subtitle`, `width` (640) and `height` (420) are optional. `close_button = false` leaves out the X (Esc still closes). `over_game_ui = true`: see `menu:open()` |
+| `menu:open()` | Builds and shows the menu. Returns `false` without a player, or while a menu of the game or of any mod is open. With `over_game_ui = true` it also opens while the game shows its mouse cursor, e.g. in the main menu, and leaves the cursor on when it closes |
 | `menu:close()`, `menu:is_open()` | Esc and the X button also close it |
 | `DCT.ui.style()` | Colours, sizes and `font` of the game as a plain table, with built-in values as a fallback. Only read it |
 | `DCT.ui.text(tree, text, size, color, face)` | A text for your own widgets. `face`: `Regular`, `SemiBold` or `Bold` |

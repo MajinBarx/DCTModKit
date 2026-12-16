@@ -227,6 +227,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.on(event, fn)`, `DCT.emit(event, ...)` | Events (see below), including your own |
 | `DCT.on_spawn(class, fn)` | Called for every new object of the class |
 | `DCT.hook(function_path, pre, post)` | Hook a reflected game function |
+| `DCT.unhook(function_path)` | Switches this mod's handlers on that function off. A later `DCT.hook` works again |
 | `DCT.every(ms, fn)`, `DCT.after(ms, fn)` | Timers on the game thread, repeated or once. Return `true` from `fn` to stop `every`. They start when all mods are loaded |
 | `DCT.key(key, {modifiers}, fn)` | Key binds. `fn` runs on the game thread, and only when exactly these modifiers are held. Use it instead of UE4SS' `RegisterKeyBind`, which runs on a second thread and can crash the game together with a hook |
 | `DCT.find(class)`, `DCT.find_all(class)` | Find objects in the current world. Destroyed objects are left out, objects without a world, such as assets, are included |
@@ -247,6 +248,10 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.toast(text, kind)` | A message in the game's notification corner, on this PC only. `kind`: `info` (default), `success`, `warning`, `error`. All mods share one queue, 0.7 s apart, because the game merges messages of the same moment |
 | `DCT.language()` | The language the game shows, as two letters: `"en"`, `"de"`, ... (`"en"` if it can't be read) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
+| `DCT.untweak()` | Takes back all tweaks of this mod, from Lua and from `tweaks/*.json`, so the game's values return. Returns how many |
+| `DCT.reapply()` | Applies all tweaks again, starting from the game's values |
+| `DCT.reload()` | Like Ctrl+F7: reads `tweaks/*.json` and `patches/*.json` of all mods again, then sends `data_reloaded`. Don't call it from `data_reloaded` |
+| `DCT.patch_state()` | `{ approved, groups = { { file, state, error } } }` for this mod's code patches. `state`: `loaded`, `active` or `failed` |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
 | `DCT.dll(file)` | Loads a DLL from the mod's `dll` folder, see [DLL mods](#dll-mods-dlldll-experimental) |
 | `DCT.on_native(name, fn)`, `DCT.native_hooks()` | Events from native hooks of your DLL, and the hooks that are on, see [Native hooks](docs/hooks.md) |
@@ -266,6 +271,9 @@ Seen in the game. Thanks to 3vilGn0m3 and Shinobi for several of them.
 - **The build preview:** ask `DCT.player().Builder` for the one the player holds (`:IsSessionActive()`, `.Preview`).
   An old preview can stay in memory for minutes after placing.
 - **Destroyed objects** stay in memory for up to a minute: check them with `DCT.valid(obj)`.
+- **Empty object references:** calling a method such as `GetFName()` on an empty reference (for example
+  `Builder.Definition` while the player moves something) can crash the game, and `pcall` does not catch it. Check
+  with `DCT.valid` first.
 - **Buildables stand on the floor:** the game puts everything on the grid at floor height, wherever the player aims.
   Things that hang, like the game's cable trays, set their height themselves.
 - **Key binds:** use `DCT.key`, not UE4SS' `RegisterKeyBind`, which runs on a second thread.

@@ -7,6 +7,13 @@
 - New: `DCT.toast(text, kind)` shows a message in the game's notification corner, with one queue for all mods, and
   `DCT.language()` gives the game's language. Thanks to Shinobi: both come from his mods (SLA Diagnose, Cable
   Management, Fast Feet)
+- New: a public API for what some mods did through ModKit internals (`dctmk.tweaks`, `dctmk.kit`,
+  `dctmk.patches`): `DCT.untweak()`, `DCT.reapply()`, `DCT.reload()` and `DCT.patch_state()`. Mods that use the
+  internals keep working for now, but should switch
+- New: `DCT.unhook(function_path)` switches a mod's own hook handlers off
+- New: `DCT.ui.menu` options `close_button = false` and `over_game_ui = true` (opens while the game shows its mouse
+  cursor, e.g. in the main menu)
+- Fixed: a widget of `DCT.ui` could not be created when another widget of the same name existed; names are now checked
 - New: a "Pitfalls" section in the README with things seen in the game, several of them from 3vilGn0m3 and Shinobi
 
 ## v0.7.1 – 2026-12-16
