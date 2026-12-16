@@ -6,12 +6,14 @@ if not lib then
   return
 end
 
+-- The function to hook and another native function of the same class (the DLL compares the two).
 local fn = DCT.object("/Script/AITycoon.DCTServerRack:GetRackTier")
-if not fn then
-  DCT.warn("DCTServerRack:GetRackTier not found (other game version?)")
+local other = DCT.object("/Script/AITycoon.DCTServerRack:GetRackName")
+if not fn or not other then
+  DCT.warn("DCTServerRack:GetRackTier or GetRackName not found (other game version?)")
   return
 end
-local answer, err = lib.call("hook", string.format("%x", fn:GetAddress()))
+local answer, err = lib.call("hook", string.format("%x %x", fn:GetAddress(), other:GetAddress()))
 if not answer or answer:find("^error") then
   DCT.warn("not hooked: %s", tostring(answer or err))   -- the game runs unchanged
   return

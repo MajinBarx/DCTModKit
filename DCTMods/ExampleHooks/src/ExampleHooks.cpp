@@ -1,8 +1,9 @@
 // Example DLL for the DCT ModKit: hooks native code of the game (dctmk_hooks.h, needs ModKit 0.7.0).
 //
 // A reflected function (UFUNCTION) of the game has a pointer to its native code, the "exec" function the engine calls
-// for Blueprints, Lua and the network. Lua passes the address of the UFunction object; this DLL finds that pointer in
-// it and hooks the code. The detour calls the original and posts the result to Lua as an event.
+// for Blueprints, Lua and the network. Lua passes the addresses of two UFunction objects of the same class; the pointer
+// is at the same place in both and points into the game's code. This DLL hooks that code. The detour calls the
+// original and posts the result to Lua as an event.
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
@@ -39,16 +40,23 @@ bool in_game_code(void* p) {
   return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
-// The one pointer to game code inside the UFunction object (its vtable is data, not code).
-void* exec_of(void* ufunction, std::string& err) {
+// The pointer to native code: at the same place in both UFunctions, into the game's code, different functions.
+// Only the first 0x100 bytes: UFunction objects lie close together, further on is the next object.
+void* exec_of(void* ufunction, void* other, std::string& err) {
   void* found = nullptr;
   int n = 0;
-  for (size_t off = 0x30; off < 0x200; off += 8) {
+  for (size_t off = 0x30; off < 0x100; off += 8) {
     void* p = *reinterpret_cast<void**>(static_cast<char*>(ufunction) + off);
-    if (in_game_code(p)) { found = p; ++n; }
+    void* q = *reinterpret_cast<void**>(static_cast<char*>(other) + off);
+    if (p != q && in_game_code(p) && in_game_code(q)) { found = p; ++n; }
   }
-  if (n != 1) { err = n ? "more than one code pointer in the UFunction" : "no native code (hooked by UE4SS?)"; return nullptr; }
+  if (n != 1) { err = n ? "more than one place for native code in the UFunction" : "no native code (hooked by UE4SS?)"; return nullptr; }
   return found;
+}
+
+bool readable(void* p) {
+  MEMORY_BASIC_INFORMATION mbi;
+  return p && VirtualQuery(p, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT;
 }
 
 const char* answer(std::string s) {
@@ -59,15 +67,16 @@ const char* answer(std::string s) {
 
 }  // namespace
 
-// hook("<UFunction address in hex>") -> "hooked ..." or nullptr (Lua: nil). Lua reads the reason from the log.
+// hook("<UFunction to hook> <another UFunction of the same class>", addresses in hex) -> "hooked ..." or "error: ...".
 DCT_EXPORT const char* hook(const char* text) {
   if (!g_loaded && !(g_loaded = dctmk_hooks_load(&g_dctmk) != 0)) return answer("error: the ModKit has no native hooks (older than 0.7.0?)");
   if (g_target) return answer("already hooked");
-  void* ufunction = reinterpret_cast<void*>(strtoull(text, nullptr, 16));
-  MEMORY_BASIC_INFORMATION mbi;
-  if (!ufunction || !VirtualQuery(ufunction, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return answer("error: bad address");
+  char* rest = nullptr;
+  void* ufunction = reinterpret_cast<void*>(strtoull(text, &rest, 16));
+  void* other = reinterpret_cast<void*>(strtoull(rest, nullptr, 16));
+  if (!readable(ufunction) || !readable(other) || ufunction == other) return answer("error: bad addresses");
   std::string err;
-  void* exec = exec_of(ufunction, err);
+  void* exec = exec_of(ufunction, other, err);
   if (!exec) return answer("error: " + err);
   if (!g_dctmk.hook_inline("ExampleHooks", "GetRackTier", exec, reinterpret_cast<void*>(&detour),
                            reinterpret_cast<void**>(&g_original)))
