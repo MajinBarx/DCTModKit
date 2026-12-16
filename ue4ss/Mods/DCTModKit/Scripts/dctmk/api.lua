@@ -37,6 +37,7 @@ function api.create(mod, kit)
     events.on(id, name, fn)
     if name == "delivery_ordered" or name == "delivery_arrived" then deliveries.start() end
     if name == "level_up" then play.start_level_watch() end
+    if name == "save_loaded" or name == "game_saved" then require("dctmk.saves").start() end
   end
   function DCT.emit(name, ...) return events.emit(name, ...) end
 
@@ -126,6 +127,10 @@ function api.create(mod, kit)
   DCT.spend_money = play.spend_money -- true when paid; host only
   DCT.add_paid = play.add_paid       -- DCT.add_paid(actor, 50000): demolishing gives it back too; host only
   DCT.paid = play.paid               -- what was paid for a built thing, or nil
+  -- Data per save: a table the ModKit writes to DCTMods/<mod>/saves/<slot>.json each time the game saves.
+  -- Call it once when main.lua loads (that starts the watch), then use it after "save_loaded". nil without a game.
+  function DCT.save_data() return require("dctmk.saves").data_of(id, mod.dir) end
+  function DCT.save_slot() local s = require("dctmk.saves"); s.start(); return s.slot, s.name end
   -- DCT.on_can_place(function(request) if ... then return "Not here" end end): a veto on building
   function DCT.on_can_place(fn) play.on_can_place(id, fn) end
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game

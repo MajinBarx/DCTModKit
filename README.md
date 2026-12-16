@@ -337,7 +337,7 @@ top level is merged: a table in `config.json` replaces the whole default table. 
 folders that start with a dot, so an empty folder that only holds `.gitkeep` is not in the ZIP.
 
 **Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`, `ports_restored(obj, id, at_load)`,
-`data_reloaded`, `level_up(new_level, old_level)` (not when a save loads), `spawn:<Class>(obj)`, `delivery_ordered(delivery)`, `delivery_arrived(delivery)`.
+`data_reloaded`, `level_up(new_level, old_level)` (not when a save loads), `save_loaded(slot, name)`, `game_saved(slot)` (see [Data per save](#data-per-save)), `spawn:<Class>(obj)`, `delivery_ordered(delivery)`, `delivery_arrived(delivery)`.
 
 **Deliveries** (ModKit 0.4.0 or newer, so set `"min_modkit": "0.4.0"`):
 
@@ -374,6 +374,36 @@ built ones. Use the game's own class (`DCTDistributor`, `DCTServerRack`): with a
 `BP_DCT_NetworkSwitch8_C`, `on_spawn` did not fire while a save loaded (game build 27393617).
 
 To find more function names, enable the header dump in `UE4SS-settings.ini` and press Ctrl+H / Ctrl+J in game.
+
+### Data per save
+
+A mod can keep its own values with the save they belong to, e.g. upgrades the player bought for a built object.
+Needs `"min_modkit": "0.8.2"`.
+
+```lua
+DCT.save_data()   -- once when main.lua loads: this starts the watch
+DCT.on("save_loaded", function(slot, name)
+  local data = DCT.save_data()          -- this save's table: change it whenever you like
+  data.upgrades = data.upgrades or {}
+end)
+```
+
+- `DCT.save_data()` gives the table of the save in play, `nil` without a game. The ModKit writes it to
+  `DCTMods/<mod>/saves/<slot>.json` each time the game saves (also autosaves), and reads it when that save loads.
+  Values: what JSON holds (tables, strings, numbers, true/false). Keys of objects in the world: their place, not their
+  name, which changes with every game start.
+- `DCT.save_slot()` gives `slot, name`, e.g. `"DCT_20261213202729_Testing", "Testing"`, or `nil` for a new game.
+- `save_loaded(slot, name)` comes right before `game_ready`; `game_saved(slot)` right after the game saved, before the
+  ModKit writes the data.
+- What is not saved is lost, like in the game: after loading without saving, the data is that of the last save.
+- A new game has no slot until its first save. Its data stays in memory until then.
+- Only the host writes. Guests get `nil` for the slot.
+
+How it works: the game does not tell which save is in play. It reads every save it loads, writes or lists into an
+object with its slot, name, level and money; the ModKit compares those with the running game (a save: level equal,
+money within 0.2 %; a load: the newest fitting one of the last 3 minutes). The game's own backups (`Backup_...`) are
+left out. Thanks to Shinobi, whose Fiber Cabinet mod found this way. Tested with game build 27393617: load, save and
+load again keep the values, with all saves listed in the main menu.
 
 ### Extra cable outputs
 

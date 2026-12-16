@@ -12,8 +12,11 @@
   menu open); `DCT.aim` gives `info.socket`. A new pitfall in the README: an own menu on E
 - New: a buildable's model can move cable sockets with `"move"` (`InputPort`, `CablePort`, `Outlet1`, ...); the
   cables follow, also after loading. `DCT.cables.refresh(obj)` lays cables at moved sockets again. See docs/models.md
+- New: data per save. `DCT.save_data()` gives a table the ModKit writes to `DCTMods/<mod>/saves/<slot>.json` each
+  time the game saves and reads when that save loads; `DCT.save_slot()`, events `save_loaded` and `game_saved`. See
+  "Data per save" in the README
 - Fixed: comparing objects never calls a method on an empty object reference (that crashes the game)
-- Thanks to Shinobi: all five come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
+- Thanks to Shinobi: all six come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
 
 ## v0.8.1 – 2026-12-16
 
