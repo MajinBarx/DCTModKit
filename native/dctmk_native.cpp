@@ -21,6 +21,8 @@
 //   dll_call <folder> <file> <function> <argument as hex>   (result: "s" + text as hex, or "n" for NULL)
 //   hooks                          (native hooks of mods: count, then owner/name=kind@place)
 //   events                         (takes the events hooks posted: dropped count, then name:data in hex)
+//   keys_watch\t17,117,...          (keys for DCT.key, Windows key codes; starts the key thread, dctmk_keys.cpp)
+//   keys                           (key presses since the last call: count, then vk:mods)
 //   hook_remove <owner> <name>
 //   hook_remove_owner <owner>
 //   hook_remove_all                (after UE4SS restarted the Lua mods; they hook again when they load)
@@ -46,6 +48,8 @@ void dctmk_hooks_init();
 bool dctmk_hook_overlaps(const uint8_t* p, size_t n, std::string& out);
 bool dctmk_hooks_command(const std::vector<std::string>& a, std::string& msg, std::string& err);
 void dctmk_hooked_bytes(std::vector<std::pair<std::string, std::vector<uint8_t>>>& out);
+void dctmk_keys_init();
+bool dctmk_keys_command(const std::vector<std::string>& a, std::string& msg, std::string& err);
 
 namespace {
 
@@ -1091,6 +1095,8 @@ void run() {
       e = do_selftest(msg);
     } else if (dctmk_hooks_command(a, msg, e)) {
       if (a[0] == "hooks" || a[0] == "events" || a[0] == "hook_remove_all") id = a[0];
+    } else if (dctmk_keys_command(a, msg, e)) {
+      id = a[0];
     } else {
       e = "unknown command";
     }
@@ -1138,6 +1144,7 @@ BOOL APIENTRY DllMain(HMODULE m, DWORD reason, LPVOID) {
     g_self = m;
     InitializeCriticalSection(&g_lock);
     dctmk_hooks_init();
+    dctmk_keys_init();
     DisableThreadLibraryCalls(m);
   }
   return TRUE;

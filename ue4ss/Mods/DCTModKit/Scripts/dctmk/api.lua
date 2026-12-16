@@ -14,6 +14,7 @@ local ui = require("dctmk.ui")
 local json = require("dctmk.json")
 local mcp = require("dctmk.mcp")
 local native_hooks = require("dctmk.native_hooks")
+local keys = require("dctmk.keys")
 
 local api = { VERSION = "0.7.0" }
 
@@ -84,7 +85,7 @@ function api.create(mod, kit)
   -- DCT.key("F8", {"CONTROL"}, fn). Quiet while the player types into a text field of a menu.
   function DCT.key(key, mods, fn)
     if type(mods) == "function" then fn, mods = mods, nil end
-    return ue.bind_key(key, mods, function()
+    return keys.bind(key, mods, function()
       if ui.typing() then return end
       local ok, e = pcall(fn)
       if not ok then util.err("[%s] key %s: %s", id, key, tostring(e)) end

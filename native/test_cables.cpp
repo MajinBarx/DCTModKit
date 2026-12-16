@@ -68,6 +68,32 @@ int main(int argc, char** argv) {
   snprintf(buf, sizeof buf, "test_module\t%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(base)));
   check("use the mapped exe", has(call(buf), "\tok\t"));
 
+  {  // Key presses for DCT.key (dctmk_keys.cpp); the test build scans only on test_keys.
+    auto pending = reinterpret_cast<int (*)(void*)>(GetProcAddress(m, "dctmk_keys"));
+    std::string r = call("keys_watch\t117,36,1");
+    check("keys_watch", has(r, "keys_watch\tok\t3 keys") && pending && pending(nullptr) == 0, r);
+    check("keys_watch bad list", has(call("keys_watch\t117,x"), "\terror\tbad key list"));
+    check("keys_watch out of range", has(call("keys_watch\t300"), "\terror\t"));
+    call("test_keys\t1\t0\t117");
+    check("press waits", pending(nullptr) == 1);
+    call("test_keys\t1\t0\t117");
+    r = call("keys");
+    check("held key once", has(r, "keys\tok\t1 117:0"), r);
+    check("taken", pending(nullptr) == 0 && has(call("keys"), "keys\tok\t0"));
+    call("test_keys\t1\t0\t0"); call("test_keys\t1\t0\t17,117");
+    r = call("keys"); check("with Ctrl", has(r, "\tok\t1 117:1"), r);
+    call("test_keys\t1\t0\t0"); call("test_keys\t1\t1\t36");
+    r = call("keys"); check("short tap", has(r, "\tok\t1 36:0"), r);
+    call("test_keys\t0\t0\t0"); call("test_keys\t0\t0\t36,16");
+    r = call("keys"); check("game not in front: nothing", has(r, "\tok\t0"), r);
+    call("test_keys\t1\t0\t36");
+    r = call("keys_watch\t117"); r = call("keys");
+    check("new list forgets old presses", has(r, "\tok\t0"), r);
+    for (int i = 0; i < 70; ++i) { call("test_keys\t1\t0\t0"); call("test_keys\t1\t0\t117"); }
+    r = call("keys"); check("at most 64 kept", has(r, "\tok\t64 "), r.substr(0, 20));
+    call("keys_watch");
+  }
+
   std::string r = call("cables_probe");
   check("probe finds the seven places unchanged", has(r, "\tok\tfound") && !has(r, "(ours)") && !has(r, "(foreign)"), r);
   struct Site { const char* key; unsigned long long rva; unsigned char orig[8]; size_t len; } sites[7] = {

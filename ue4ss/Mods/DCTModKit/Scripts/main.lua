@@ -19,6 +19,7 @@ local kit = require("dctmk.kit")
 local api = require("dctmk.api")
 local inspector = require("dctmk.inspector")
 local patches = require("dctmk.patches")
+local keys = require("dctmk.keys")
 
 -- Scripts -> DCTModKit -> Mods -> ue4ss -> Win64 -> Binaries -> AITycoon -> game root
 local game_root
@@ -53,7 +54,7 @@ if mcp.enabled(mods_dir) then
 end
 
 local function bind(key, fn)
-  util.try("key " .. key, ue.bind_key, key, { "CONTROL" }, function() util.try("Ctrl+" .. key, fn) end)
+  util.try("key " .. key, keys.bind, key, { "CONTROL" }, function() util.try("Ctrl+" .. key, fn) end)
 end
 
 -- Find a value: a menu over the values of the running game. Click one: a line for tweaks/*.json on the clipboard.

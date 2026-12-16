@@ -3,10 +3,10 @@
 ## Unreleased
 
 - Fixed: key binds could crash the game together with a hook. UE4SS runs `RegisterKeyBind` on its own thread, in
-  the Lua state that hooks use on the game thread (UE4SS issue #1445). `DCT.key`, the menus and the ModKit's own
-  keys now ask the game once a frame, on the game thread, which keys went down. Keys the engine doesn't know (F13
-  and up, media keys) still use `RegisterKeyBind`. A key with modifiers fires only when exactly those are held.
-  Thanks to 3vilGn0m3 for finding it
+  the Lua state that hooks use on the game thread (UE4SS issue #1445). Now `dctmk_native.dll` watches the keys on
+  its own thread, without Lua, and the game thread asks once a frame. This covers `DCT.key`, the menus and the
+  ModKit's own keys, also while a menu is open. A key with modifiers fires only when exactly those are held.
+  Without the DLL, the keys use `RegisterKeyBind` as before. Thanks to 3vilGn0m3 for finding it
 
 ## v0.7.0 – 2026-12-16
 

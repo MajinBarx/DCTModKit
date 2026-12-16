@@ -31,6 +31,20 @@ local function native()
   return fn
 end
 
+-- dctmk_keys(true) is true while key presses wait in the DLL (dctmk_keys.cpp). nil and the reason
+-- without it, e.g. with an older dctmk_native.dll.
+function patches.keys_fn()
+  if patches.keys then return patches.keys end
+  if not patches.native_dir then return nil, "the native helper is not set up" end
+  local ok, e = pcall(native)
+  if not ok then return nil, e end
+  local dll = util.join(patches.native_dir, "dctmk_native.dll")
+  local fn, err = package.loadlib((dll:gsub("/", "\\")), "dctmk_keys")
+  if not fn then return nil, tostring(err) end
+  patches.keys = fn
+  return fn
+end
+
 -- Sends command lines, returns { {id, ok, message}, ... } in the same order.
 local function call(lines)
   local run = native()

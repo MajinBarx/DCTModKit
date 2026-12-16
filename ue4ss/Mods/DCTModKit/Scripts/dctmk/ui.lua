@@ -5,6 +5,7 @@
 -- the mouse button, Esc and the timer exist only once for all mods.
 local util = require("dctmk.util")
 local ue = require("dctmk.ue")
+local keys = require("dctmk.keys")
 
 local ui = {}
 
@@ -82,7 +83,7 @@ local function start()                                   -- with the first menu:
   if started then return end
   started = true
   local function bind(key, fn)
-    ue.bind_key(key, nil, function()
+    keys.bind(key, nil, function()
       if open_menu then guarded(fn) end
     end)
   end
