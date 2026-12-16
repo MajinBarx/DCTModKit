@@ -28,12 +28,14 @@ To switch it off, write `off` into `mcp.txt` (or delete it) and restart the game
 
 **Careful:** while it is on, every program on your PC that can write into `DCTMods/_mcp` can run code in the game,
 and the assistant can change your running game, also your save once the game saves. Back up your saves, and switch
-it off when you play normally.
+it off when you play normally. Since 0.8.3 the server gives `_mcp` rights for your own Windows account only (and the
+system), so other accounts on the PC can't use the bridge; the folder `DCTMods` itself keeps the rights of the game
+folder.
 
 **Updating the ModKit:** your assistant keeps `dctmk_mcp.exe` running as long as it is open, also without the game,
 and Windows does not let anyone replace or remove the ModKit folder while it runs. Close the assistant (or switch its
 `dctmk` server off) before you update, repair or remove the ModKit. `install.ps1` stops with a message and changes
-nothing while the server runs.
+nothing while the server runs, and the DCT Launcher does not update or remove the ModKit while it runs either.
 
 ## Tools
 
@@ -46,7 +48,12 @@ nothing while the server runs.
 | `run_tests` | Runs the tests of mods (see below) and reports PASS/FAIL |
 | `read_log` | The last lines of `UE4SS.log`, optionally only lines with a word. Works without the game |
 
-Only one request runs at a time, and the game waits while Lua code runs: keep it short.
+Only one request runs at a time, and the game waits while Lua code runs: keep it short. Lua code and tests stop with
+"time limit" after the wait of the request less a second (`timeout_seconds`, default 10), so a loop that never ends
+does not hang the game. The limit counts Lua steps: one long call into the game itself is not stopped.
+
+When the game is not running or the bridge is off, the tools say so at once. A request the game can't read comes
+back as "bad request" at once, too. Requests are at most 1 MB; `read_log` reads the last 8 MB of the log.
 
 ## Tests in your mod
 

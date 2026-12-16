@@ -10,6 +10,7 @@
 // --game <folder> or DCT_GAME_DIR set another game folder, DCT_MODS_DIR another mods folder.
 #include <windows.h>
 #include <tlhelp32.h>
+#include <sddl.h>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -71,6 +72,8 @@ struct Parser {
   }
   unsigned hex4() {
     if (i + 4 > t.size()) { bad = true; return 0; }
+    for (size_t k = i; k < i + 4; ++k)
+      if (!isxdigit(static_cast<unsigned char>(t[k]))) { bad = true; return 0; }
     unsigned v = static_cast<unsigned>(strtoul(t.substr(i, 4).c_str(), nullptr, 16));
     i += 4;
     return v;
@@ -150,6 +153,10 @@ struct Parser {
       if (i == st) { bad = true; return v; }
       v.type = Json::Number;
       v.s = t.substr(st, i - st);
+      // the whole token must be a number: it is passed on to the game as it is
+      char* end = nullptr;
+      strtod(v.s.c_str(), &end);
+      if (!end || *end != '\0') bad = true;
     }
     return v;
   }
@@ -237,6 +244,8 @@ static bool write_file(const std::wstring& path, const std::string& data) {
 }
 
 static std::wstring g_game, g_mods, g_bridge, g_log;
+// The game's process. DCT_GAME_EXE names another one (for tests of the server).
+static std::wstring g_game_exe = L"AITycoon-Win64-Shipping.exe";
 
 static std::wstring up(std::wstring p, int levels) {
   for (int k = 0; k < levels; ++k) {
@@ -258,6 +267,7 @@ static void find_folders(int argc, wchar_t** argv) {
   }
   g_mods = GetEnvironmentVariableW(L"DCT_MODS_DIR", buf, 32768) ? std::wstring(buf) : g_game + L"\\DCTMods";
   g_bridge = g_mods + L"\\_mcp";
+  if (GetEnvironmentVariableW(L"DCT_GAME_EXE", buf, 32768)) g_game_exe = buf;
   g_log = g_game + L"\\AITycoon\\Binaries\\Win64\\ue4ss\\UE4SS.log";
 }
 
@@ -268,7 +278,7 @@ static bool game_running() {
   e.dwSize = sizeof e;
   bool found = false;
   for (BOOL ok = Process32FirstW(snap, &e); ok && !found; ok = Process32NextW(snap, &e))
-    found = _wcsicmp(e.szExeFile, L"AITycoon-Win64-Shipping.exe") == 0;
+    found = _wcsicmp(e.szExeFile, g_game_exe.c_str()) == 0;
   CloseHandle(snap);
   return found;
 }
@@ -284,13 +294,45 @@ static bool switch_on() {
 
 // The game side ----------------------------------------------------------------------------------------------------
 
-static long long g_next_id = 1;
+// The bridge folder: only this Windows user (and the system) may use it. DCTMods often lets all users write, and
+// whoever can write request.json can run code in the game. Set once per server start.
+static void lock_bridge() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  HANDLE tok = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return;
+  BYTE buf[256];
+  DWORD len = 0;
+  wchar_t* sid = nullptr;
+  if (GetTokenInformation(tok, TokenUser, buf, sizeof buf, &len) &&
+      ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buf)->User.Sid, &sid)) {
+    std::wstring sddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + std::wstring(sid) + L")";
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr)) {
+      SetFileSecurityW(g_bridge.c_str(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, sd);
+      LocalFree(sd);
+    }
+    LocalFree(sid);
+  }
+  CloseHandle(tok);
+}
+
+// Starts from the clock: a late answer to a server that ran before can never carry the id of a new request.
+static long long g_next_id = 0;
 
 // Sends one request to the game. Returns true and the game's text, or false and why not.
 static bool ask_game(const std::string& tool, const Json& args, double timeout_s, std::string& text, bool& tool_ok) {
   tool_ok = false;
+  // Nothing to wait for: say so at once.
+  if (!game_running()) { text = "The game is not running."; return false; }
+  if (!switch_on()) {
+    text = "The game runs, but the MCP bridge is off: write \"on\" into " + narrow(g_mods) + "\\mcp.txt and restart the game.";
+    return false;
+  }
   CreateDirectoryW(g_mods.c_str(), nullptr);
   CreateDirectoryW(g_bridge.c_str(), nullptr);
+  lock_bridge();
   std::wstring req = g_bridge + L"\\request.json", resp = g_bridge + L"\\response.json";
   DeleteFileW(resp.c_str());
   long long id = g_next_id++;
@@ -306,7 +348,9 @@ static bool ask_game(const std::string& tool, const Json& args, double timeout_s
     if (read_file(resp, raw) && !raw.empty()) {
       Parser p(raw);
       Json r = p.value();
-      if (!p.bad && r.num("id", -1) == static_cast<double>(id)) {
+      // id 0: the game could not read the request (bad JSON); its text says why
+      double rid = p.bad ? -1 : r.num("id", -1);
+      if (rid == static_cast<double>(id) || rid == 0) {
         DeleteFileW(resp.c_str());
         const Json* ok = r.get("ok");
         tool_ok = ok && ok->type == Json::Bool && ok->b;
@@ -327,9 +371,32 @@ static bool ask_game(const std::string& tool, const Json& args, double timeout_s
   return false;
 }
 
+// The last max_bytes of a file (all of it when smaller), starting at a whole line.
+static bool read_tail(const std::wstring& path, size_t max_bytes, std::string& out) {
+  HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  LARGE_INTEGER size{};
+  GetFileSizeEx(h, &size);
+  long long from = size.QuadPart > static_cast<long long>(max_bytes) ? size.QuadPart - static_cast<long long>(max_bytes) : 0;
+  LARGE_INTEGER at{};
+  at.QuadPart = from;
+  SetFilePointerEx(h, at, nullptr, FILE_BEGIN);
+  out.assign(static_cast<size_t>(size.QuadPart - from), '\0');
+  DWORD got = 0;
+  bool ok = out.empty() || (ReadFile(h, out.data(), static_cast<DWORD>(out.size()), &got, nullptr) && got == out.size());
+  CloseHandle(h);
+  if (ok && from > 0) {
+    size_t nl = out.find('\n');
+    out.erase(0, nl == std::string::npos ? out.size() : nl + 1);
+  }
+  return ok;
+}
+
 static std::string read_log(int lines, const std::string& filter) {
   std::string all;
-  if (!read_file(g_log, all)) return "cannot read " + narrow(g_log);
+  // The end is enough: the last 8 MB (a log of a long session can be much larger)
+  if (!read_tail(g_log, 8u << 20, all)) return "cannot read " + narrow(g_log);
   std::vector<std::string> keep;
   std::string lf = filter;
   for (auto& c : lf) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
@@ -438,7 +505,9 @@ static void handle(const std::string& line) {
   if (const Json* pp = msg.get("params")) params = *pp;
   std::string result;
   if (method == "initialize") {
+    // A version this server speaks: the client's when it is one of them, else the newest.
     std::string want = params.str("protocolVersion", "2025-06-18");
+    if (want != "2025-06-18" && want != "2025-03-26" && want != "2024-11-05") want = "2025-06-18";
     result = "{\"protocolVersion\":" + quote(want) + ",\"capabilities\":{\"tools\":{}},"
              "\"serverInfo\":{\"name\":\"dctmk\",\"version\":" + quote(kVersion) + "},"
              "\"instructions\":" + quote(
@@ -469,6 +538,7 @@ int wmain(int argc, wchar_t** argv) {
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
   find_folders(argc, argv);
+  g_next_id = static_cast<long long>(GetTickCount64() % 100000000000ULL) * 10 + GetCurrentProcessId() % 10 + 1;
   for (int k = 1; k < argc; ++k) {
     if (wcscmp(argv[k], L"--version") == 0) { printf("dctmk_mcp %s\n", kVersion); return 0; }
     if (wcscmp(argv[k], L"--where") == 0) {

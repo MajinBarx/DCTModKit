@@ -23,7 +23,7 @@ cl /nologo /std:c++17 /O2 /W3 /EHsc /MT ..\test_host.cpp /Fe:test_host.exe || ex
 mkdir cable_test 2>nul & cl /nologo /std:c++17 /O2 /W4 /EHsc /MT /LD /DDCTMK_TEST ..\dctmk_native.cpp ..\dctmk_hooks.cpp ..\dctmk_keys.cpp ..\third_party\minhook\src\hook.c ..\third_party\minhook\src\buffer.c ..\third_party\minhook\src\trampoline.c ..\third_party\minhook\src\hde\hde64.c bcrypt.lib /Fo:cable_test\ /link /Brepro /OUT:cable_test\dctmk_native_test.dll || exit /b 1
 cl /nologo /std:c++17 /O2 /W3 /EHsc /MT ..\test_cables.cpp /Fe:test_cables.exe || exit /b 1
 .\test_cables.exe "$out\cable_test\dctmk_native_test.dll" "$Game" || exit /b 1
-cl /nologo /std:c++17 /O2 /W4 /EHsc /MT ..\dctmk_mcp.cpp /link /Brepro /OUT:dctmk_mcp.exe || exit /b 1
+cl /nologo /std:c++17 /O2 /W4 /EHsc /MT ..\dctmk_mcp.cpp advapi32.lib /link /Brepro /OUT:dctmk_mcp.exe || exit /b 1
 "@
 $bat = Join-Path $out 'build.cmd'
 Set-Content $bat $cmd -Encoding ascii

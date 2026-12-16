@@ -42,7 +42,13 @@ function mcp.describe(v, depth)
     return "{ " .. table.concat(parts, ", ") .. " }"
   end
   if t == "function" then return "function" end
-  -- userdata from UE4SS
+  -- userdata from UE4SS. A method call on an empty object reference can crash the game (pcall does not help), so
+  -- objects are checked first; strings, names, texts and arrays are no objects and have no IsValid.
+  local ut = utype(v)
+  if ut ~= "FString" and ut ~= "FName" and ut ~= "FText" and ut ~= "TArray" and ut ~= "TMap" and ut ~= "TSet"
+     and ut ~= "userdata" and not ue.is_valid(v) then
+    return "(empty)"
+  end
   local ok, s = pcall(function() return v:ToString() end)
   if ok and type(s) == "string" then return string.format("%q", s) end
   ok, s = pcall(function() return v:GetFullName() end)
@@ -58,6 +64,31 @@ function mcp.describe(v, depth)
     return "[" .. table.concat(parts, ", ") .. "]"
   end
   return tostring(v) .. " (" .. tostring(utype(v)) .. ")"
+end
+
+-- Time limit -----------------------------------------------------------------------
+
+-- Runs fn(...) and stops it with an error after `seconds` (code that never ends would hang the game for good).
+-- Counts Lua steps, so it stops loops in Lua, not one long call into the game.
+function mcp.with_limit(seconds, fn, ...)
+  local deadline = os.clock() + seconds
+  local old = table.pack(debug.gethook())
+  debug.sethook(function()
+    if os.clock() > deadline then
+      debug.sethook()
+      error(string.format("stopped after %g s (time limit)", seconds), 2)
+    end
+  end, "", 10000)
+  local res = table.pack(xpcall(fn, debug.traceback, ...))
+  debug.sethook(table.unpack(old, 1, old.n))
+  if not res[1] then error(res[2], 0) end
+  return table.unpack(res, 2, res.n)
+end
+
+-- The time a request may take on the game thread: the server's wait minus a second, so the answer still arrives.
+local function limit_of(args)
+  local t = tonumber(args.timeout_seconds) or 10
+  return math.max(0.5, math.min(t, 120) - 1)
 end
 
 -- Tools --------------------------------------------------------------------------
@@ -92,7 +123,7 @@ function tools.lua(args, ctx)
   local chunk, e = load("return " .. args.code, "=mcp", "t", env)
   if not chunk then chunk, e = load(args.code, "=mcp", "t", env) end
   if not chunk then error("syntax: " .. tostring(e), 0) end
-  local res = table.pack(xpcall(chunk, debug.traceback))
+  local res = table.pack(pcall(mcp.with_limit, limit_of(args), chunk))
   local text = table.concat(out, "\n")
   if not res[1] then
     -- Only the part of the traceback inside the code that was sent.
@@ -176,7 +207,7 @@ function tools.tests(args)
         end,
         note = function(msg) notes[#notes + 1] = tostring(msg) end,
       }
-      local ok, e = xpcall(t.fn, debug.traceback, check)
+      local ok, e = pcall(mcp.with_limit, limit_of(args), t.fn, check)
       if not ok then fails = fails + 1; notes[#notes + 1] = "error: " .. tostring(e) end
       if fails == 0 then passed = passed + 1 else failed = failed + 1 end
       lines[#lines + 1] = string.format("%s  [%s] %s", fails == 0 and "PASS" or "FAIL", t.mod, t.name)
@@ -199,16 +230,27 @@ end
 
 -- The request loop ---------------------------------------------------------------
 
+mcp.MAX_REQUEST = 1024 * 1024   -- bytes; code to run is short
+
 -- Answers one request if there is one. Returns true when it answered.
 function mcp.poll(dir, ctx)
   local req_path = util.join(dir, "request.json")
-  local raw = util.read_file(req_path)
-  if not raw then return false end
+  local f = io.open(req_path, "rb")
+  if not f then return false end
+  local size = f:seek("end") or 0
+  local raw
+  f:seek("set")
+  local head = f:read(200) or ""   -- the id comes first
+  if size <= mcp.MAX_REQUEST then f:seek("set"); raw = f:read("a") end
+  f:close()
   os.remove(req_path)
-  local ok, req = pcall(json.decode, raw)
+  local ok, req
+  if raw then ok, req = pcall(json.decode, raw) else ok, req = false, "larger than " .. mcp.MAX_REQUEST .. " bytes" end
   local resp
   if not ok or type(req) ~= "table" then
-    resp = { id = 0, ok = false, text = "bad request: " .. tostring(req) }
+    -- the server waits for its own id: take it from the text when it is there, else 0 ("for any request")
+    local id = math.tointeger(tonumber((raw or head):match('"id"%s*:%s*(%d+)'))) or 0
+    resp = { id = id, ok = false, text = "bad request: " .. tostring(req) }
   else
     local tool = tools[req.tool]
     if not tool then

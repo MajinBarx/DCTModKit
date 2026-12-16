@@ -21,6 +21,15 @@
   - `DCT.cables.refresh` and moved sockets: racks' `DataPort`, `PowerPort` and `CoolingPort` and the power and cooling
     cables to racks are laid again too
   - Moved model parts and planned cable checks of the old world are dropped when a save loads
+- MCP bridge (tips from Shinobi's review of `dctmk_mcp.exe`):
+  - `run_lua` and `run_tests` stop with "time limit" before the server gives up: a loop that never ends no longer hangs
+    the game
+  - `inspect_object` and `show()` show `(empty)` for an empty object reference instead of calling methods on it
+  - "game not running" and "bridge is off" come at once; a request the game can't read is answered with "bad request"
+    at once instead of a timeout. Request ids start from the clock, so a late answer to an earlier server is never
+    taken for a new one
+  - `DCTMods/_mcp` is for your own Windows account only; requests are at most 1 MB, `read_log` reads the end of the log;
+    `initialize` answers with a protocol version the server speaks
 
 ## v0.8.2 – 2026-12-16
 
