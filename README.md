@@ -242,6 +242,8 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.mesh.load`, `apply`, `look_of` | Own 3D models from OBJ files, see [Own 3D models](docs/models.md) |
 | `DCT.cables.max_length(obj, m)`, `max_length_of(obj)` | Longer cable into one object, see [Longer cables](#longer-cables-experimental) |
 | `DCT.ports.add(obj, n, opts)`, `DCT.ports.count(obj)` | Extra cable outputs, see [Extra cable outputs](#extra-cable-outputs) |
+| `DCT.ports.set_active(obj, n, on)`, `DCT.ports.is_active(obj, n)` | Switch output `n` (1 = first) off or on: an output that is off can't be seen and takes no cable, e.g. until the player bought it. Not saved: set it again after a load |
+| `DCT.cables.look(obj, { color, plug, radius })` | Colour (`{r, g, b}`, 0 to 1) of the cable into an object and of its plugs, radius in cm (the game's cables 0.9). Kept when the game draws the cable anew; `radius` takes effect then. `nil` gives back the game's look |
 | `DCT.test(name, fn)` | A test an AI assistant can run in the game, see [AI assistants (MCP)](docs/mcp.md) |
 | `DCT.on_begin_play(fn)` | `fn(actor)` right after the BeginPlay of every actor, also while a save loads. Keep it short |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
@@ -254,6 +256,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.on_can_place(fn)` | A veto on building: `fn(request)` returns `nil` to allow, or the text the player sees. `request` has `Definition`, `Transform`, `Builder` and `MoveTarget` (set while moving). It runs every frame while the player holds a preview: keep it quick. The first veto wins |
 | `DCT.money()` | The company's money, `nil` without a save |
 | `DCT.add_money(amount, category)`, `DCT.spend_money(amount, category)` | Host only (`false` for a guest). `spend_money` pays only what the company can afford and returns `true` when paid. `category` as in the finance overview: `other` (default), `sales`, `construction`, `hardware`, `power`, `cooling`, `staff`, ... |
+| `DCT.add_paid(obj, amount)`, `DCT.paid(obj)` | What the player paid for a built object; demolishing gives (a share of) it back. `add_paid` adds an upgrade bought later, so it comes back too. Host only, returns the new sum or `nil` |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.untweak()` | Takes back all tweaks of this mod, from Lua and from `tweaks/*.json`, so the game's values return. Returns how many |
 | `DCT.reapply()` | Applies all tweaks again, starting from the game's values |

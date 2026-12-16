@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- New: `DCT.add_paid(obj, amount)` and `DCT.paid(obj)`: an upgrade bought later for a built object comes back when it
+  is demolished, like the build price
+- New: `DCT.ports.set_active(obj, n, on)` and `DCT.ports.is_active(obj, n)` switch single cable outputs off and on,
+  e.g. until the player bought them
+- New: `DCT.cables.look(obj, { color, plug, radius })` gives the cable into an object its own colour and thickness,
+  e.g. an orange fiber uplink
+- Thanks to Shinobi: all three come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
+
 ## v0.8.1 – 2026-12-16
 
 - New: `"set"` in `buildables/*.json` gives the placed objects of a new buildable their own values, e.g. a copy of
