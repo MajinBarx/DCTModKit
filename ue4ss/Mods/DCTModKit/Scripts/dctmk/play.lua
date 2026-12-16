@@ -279,6 +279,153 @@ function play.paid(actor)
   return nil
 end
 
+-- Placing objects -------------------------------------------------------------------------
+-- DCT.place(what, { x =, y =, z = 0.6, yaw = 0 }, opts) asks the game to build an object like the player would: the
+-- game checks the spot, charges its price and saves the object with its cables like anything that was built.
+-- what: a buildable id (buildables/*.json of any mod), a game definition name ("DA_Build_StorageRackS1"), a path or
+-- the definition object. On the grid (default) the ModKit moves the spot to the game's own grid place for that object
+-- (BaquBuildSubsystem:SnapToGrid); opts.grid = false places freely, which the game refuses for some objects ("Grid
+-- placement only"). opts.any_level = true lets it be placed before its unlock level. opts.done(actor, why)
+-- comes when the object stands (actor), or with nil and the game's reason when it was refused. Host only. Returns true when asked, or false and
+-- why. Idea and measurements from the mod Outdoor Area: the player's builder, reach lifted while asking.
+local PROGRESSION = "/Game/DCT/Data/DA_DCT_Progression.DA_DCT_Progression"
+local BUILD_SETTINGS = "/Script/BaquBuild.Default__BaquBuildSettings"
+
+local function definition(what)
+  if type(what) == "userdata" then return ue.is_valid(what) and what or nil end
+  if type(what) ~= "string" then return nil end
+  local def = require("dctmk.buildables").definition(what)
+  if def then return def end
+  local path = what:find("/", 1, true) and what or ("/Game/DCT/Data/" .. what .. "." .. what)
+  return ue.find_object(path)
+end
+
+local function unlock_row(def)
+  local ksl, prog = ue.find_object(KSL), ue.find_object(PROGRESSION)
+  if not (ksl and prog) then return nil end
+  local want = ue.full_name(def)
+  local ok, row = pcall(function()
+    local rows = prog.BuildableUnlocks
+    for i = 1, #rows do
+      local o = ksl:Conv_SoftObjectReferenceToObject(rows[i].Definition)
+      if ue.is_valid(o) and ue.full_name(o) == want then return rows[i] end
+    end
+  end)
+  return ok and row or nil
+end
+
+-- Placed entries of a definition: address of the actor -> true
+local function placed_of(def)
+  local out = {}
+  for _, manager in ipairs(ue.find_all_current("BaquBuildManager")) do
+    local n = 0
+    pcall(function() n = #manager.Placed end)
+    for i = 1, n do
+      pcall(function()
+        local e = manager.Placed[i]
+        if same(e.Definition, def) and ue.is_valid(e.Actor) then out[e.Actor:GetAddress()] = e.Actor end
+      end)
+    end
+  end
+  return out
+end
+
+-- The game's answer to a build request: ClientBuildResult(bSuccess, bWasPlacement, Reason), e.g. "Grid placement only -
+-- switch to grid". One hook, set at the first DCT.place.
+local last_result = nil   -- { ok, reason, t }
+local result_hooked = false
+local function hook_result()
+  if result_hooked then return end
+  result_hooked = true
+  pcall(ue.register_hook, "/Script/BaquBuild.BaquBuilderComponent:ClientBuildResult", function() end, function(_, ok, was, reason)
+    local r = nil
+    pcall(function() r = reason:get():ToString() end)
+    local placement = true
+    pcall(function() placement = was:get() end)
+    if placement then last_result = { ok = ok:get(), reason = r, t = os.clock() } end
+  end)
+end
+
+-- The place on the game's grid for this definition, as the player would get it (BaquBuildSubsystem:SnapToGrid).
+local function snapped(def, at, yaw)
+  local sub = ue.find_current("BaquBuildSubsystem")
+  if not sub then return nil end
+  local out = {}
+  local ok = pcall(function() sub:SnapToGrid(def, { X = at.x, Y = at.y, Z = tonumber(at.z) or 0 }, yaw, out) end)
+  local t = ok and (out.OutActorTransform or out)
+  local okt, tr, q = pcall(function() return t.Translation, t.Rotation end)
+  if not (okt and tr and q and type(tr.X) == "number") then return nil end
+  return { Rotation = { X = q.X, Y = q.Y, Z = q.Z, W = q.W }, Translation = { X = tr.X, Y = tr.Y, Z = tr.Z },
+    Scale3D = { X = 1, Y = 1, Z = 1 } }
+end
+
+local function near_spot(actor, at)
+  local ok, l = pcall(function() return actor:K2_GetActorLocation() end)
+  if not ok or not l then return false end
+  local dx, dy = l.X - at.x, l.Y - at.y
+  return dx * dx + dy * dy <= 60 * 60   -- the grid moves it a little
+end
+
+function play.place(what, at, opts)
+  opts = opts or {}
+  if type(at) ~= "table" or type(at.x) ~= "number" or type(at.y) ~= "number" then
+    error("DCT.place: a place { x =, y =, z =, yaw = } in cm is needed", 2)
+  end
+  if opts.done ~= nil and type(opts.done) ~= "function" then error("DCT.place: done must be a function", 2) end
+  local def = definition(what)
+  if not def then return false, "no build definition '" .. tostring(what) .. "' (not loaded yet?)" end
+  if not ue.has_authority() then return false, "only the host can place" end
+  local pc = ue.local_player()
+  local okb, builder = pcall(function() return pc:GetBuilder() end)
+  if not (okb and ue.valid(builder)) then return false, "no builder (no game, or the player is not ready)" end
+  local before = opts.done and placed_of(def) or nil
+  local yaw = math.rad(tonumber(at.yaw) or 0)
+  local grid = opts.grid ~= false
+  -- On the grid the game wants its own grid place: the ModKit asks the game for it.
+  local transform = grid and snapped(def, at, tonumber(at.yaw) or 0) or {
+    Rotation = { X = 0, Y = 0, Z = math.sin(yaw / 2), W = math.cos(yaw / 2) },
+    Translation = { X = at.x, Y = at.y, Z = tonumber(at.z) or 0.6 },
+    Scale3D = { X = 1, Y = 1, Z = 1 },
+  }
+  hook_result()
+  last_result = nil
+  local asked = os.clock()
+  -- The game builds only within 8 m of the player (read on every request) and checks the unlock level for this
+  -- request too: both are lifted while asking and put back right after.
+  local settings = ue.find_object(BUILD_SETTINGS)
+  local reach = settings and settings.MaxBuildDistance
+  local row = opts.any_level and unlock_row(def) or nil
+  local level = row and row.Level
+  if reach then settings.MaxBuildDistance = 1000000 end
+  if level then row.Level = 1 end
+  local ok, e = pcall(function()
+    builder:ServerRequestPlace(def, transform, grid and 1 or 0, nil, nil, 0)
+  end)
+  if level then row.Level = level end
+  if reach then settings.MaxBuildDistance = reach end
+  if not ok then return false, tostring(e) end
+  if opts.done then
+    local waits, i = { 300, 700, 2000 }, 0
+    local function look()
+      i = i + 1
+      for addr, actor in pairs(placed_of(def)) do
+        if not before[addr] and near_spot(actor, at) then
+          util.try("DCT.place done", opts.done, actor)
+          return
+        end
+      end
+      local refused = last_result and last_result.t >= asked and last_result.ok == false
+      if waits[i + 1] and not (refused and i >= 2) then ue.delay(waits[i + 1], look)
+      else
+        local why = refused and last_result.reason or "not built (the game gave no reason)"
+        util.try("DCT.place done", opts.done, nil, why)
+      end
+    end
+    ue.delay(waits[1], look)
+  end
+  return true
+end
+
 -- Marks in the save ---------------------------------------------------------------------
 -- A mark is a name in the game's own list of XP marks (Progression.XPMarks). The game keeps it in the save file and
 -- copies the list to every co-op player, so a mark fits yes/no states such as "bought". It can't be taken back.

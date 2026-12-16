@@ -130,6 +130,7 @@ function api.create(mod, kit)
   -- Data per save: a table the ModKit writes to DCTMods/<mod>/saves/<slot>.json each time the game saves.
   -- Call it once when main.lua loads (that starts the watch), then use it after "save_loaded". nil without a game.
   function DCT.save_data() return require("dctmk.saves").data_of(id, mod.dir) end
+  DCT.place = play.place  -- DCT.place("MyBuildable", { x = 0, y = 0, yaw = 90 }, { done = fn(actor, why) }): host only
   -- A mark in the save itself: kept in the save file and sent to co-op players by the game. Can't be taken back.
   function DCT.mark(name) return play.mark(id, name) end         -- host only; true when set
   function DCT.has_mark(name) return play.has_mark(id, name) end

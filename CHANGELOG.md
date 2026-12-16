@@ -17,6 +17,9 @@
   "Data per save" in the README
 - New: `DCT.mark(name)` and `DCT.has_mark(name)`: a yes/no mark in the save file itself that the game also sends to
   co-op players. Idea from the mod Outdoor Area
+- New: `DCT.place(what, at, opts)` builds an object through the game itself, on the game's own grid place, for the
+  game's price; the game saves it like anything that was built. `opts.done` gets the new object or the game's reason.
+  Idea from the mod Outdoor Area
 - Fixed: comparing objects never calls a method on an empty object reference (that crashes the game)
 - Thanks to Shinobi: all six come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
 
