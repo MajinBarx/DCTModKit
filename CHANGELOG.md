@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.3 – 2026-12-17
 
 - New: `"unlock_level"` for new parts in `parts/*.json`: the company level from which a part can be bought in the rack
   menu, like for buildables

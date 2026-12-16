@@ -22,7 +22,7 @@ The game's encrypted content packages are **not** touched.
 
 1. Download **UE4SS v4.0.0 or newer** (the first version that supports UE 5.8):
    <https://github.com/UE4SS-RE/RE-UE4SS/releases> → `UE4SS_v4.0.0.zip`
-2. Download `DCTModKit-v0.8.2.zip` from the [Releases](../../releases) page and extract it.
+2. Download `DCTModKit-v0.8.3.zip` from the [Releases](../../releases) page and extract it.
 3. In PowerShell, inside the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\DataCenter Tycoon" -UE4SSZip "$HOME\Downloads\UE4SS_v4.0.0.zip"
@@ -152,8 +152,8 @@ A new part is a copy of an existing one with its own name, price and values. Nee
 | `name` | Required. Name in the game. A text, or one per language (see below) |
 | `description`, `short_name` | Optional texts. Without `description`, the name is used |
 | `price` | Optional whole number. Default: the price of `base` |
-| `unlock_level` | Optional company level from which it can be bought in the rack menu. Without it, it can be bought from the start |
-| `only_in`, `not_in` | Optional lists of racks it may or may not go into, by buildable name: the game's (`ServerRackT5`, `StorageRackS1`: the name after `DA_Build_`) or the `id` of a new buildable. A `*` at the end means "starts with", e.g. `StorageRack*`. See below |
+| `unlock_level` | Optional company level from which it can be bought in the rack menu. Without it, it can be bought from the start. Needs `"min_modkit": "0.8.3"` |
+| `only_in`, `not_in` | Optional lists of racks it may or may not go into, by buildable name: the game's (`ServerRackT5`, `StorageRackS1`: the name after `DA_Build_`) or the `id` of a new buildable. A `*` at the end means "starts with", e.g. `StorageRack*`. See below. Needs `"min_modkit": "0.8.3"` |
 | `set` | Optional values: `RamGB`, `RamNeedGB`, `PowerWatts`, `PsuCapacityWatts`, `PsuEfficiency`, `CpuMultiplier`, `TokensPerSecond`, `HashRate`, `MaxGpus`, `StorageTokens`, `RebuildSeconds`, `FaultTolerance`, `FailWeight`, `Tier`. The others stay as in `base` |
 
 - The part looks like its base: same 3D model and icon.
@@ -162,6 +162,7 @@ A new part is a copy of an existing one with its own name, price and values. Nee
 - **Texts per language:** every text (`name`, `description`, `short_name`) may be `{ "en": "512 GB RAM", "de": "512 GB RAM (DE)" }`
   with two-letter language codes. The game's language is used, else English, else the first language from a to z. It is
   picked at game start, so a language changed in the game's options shows after a restart. The same works in buildables.
+  Needs `"min_modkit": "0.8.3"`.
 - **Which rack takes which part:** `only_in` / `not_in` of a part and `only_parts` of a new rack are checked when a
   part goes into a rack's place: the game then refuses it with "This part does not fit in this rack". While a rack
   menu is open, its list does not show parts that would be refused. Rows show only a title, so they are matched by the
@@ -200,11 +201,11 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 | `name` | Required. Name in the build menu and of placed objects. A text, or one per language: `{ "en": "...", "de": "..." }` (see new parts) |
 | `description` | Optional. Default: the description of `base` |
 | `category` | Optional tab of the build menu as a text. A text that differs from the game's tab in the player's language makes a new tab, so for a tab of the game use `category_of` |
-| `category_of` | Optional: the tab of another buildable of the game, with its translations, e.g. `NetworkSwitch12` for the cable management tab. Not together with `category`. Default: the tab of `base` |
+| `category_of` | Optional: the tab of another buildable of the game, with its translations, e.g. `NetworkSwitch12` for the cable management tab. Not together with `category`. Default: the tab of `base`. Needs `"min_modkit": "0.8.3"` |
 | `price` | Optional whole number. Default: the price of `base` |
 | `refund` | Optional share of the price you get back when you remove it, from `0` to `1`. Default: as `base` |
 | `unlock_level` | Optional company level from which it can be built. Without it, it can be built from the start |
-| `only_parts` | Optional, for racks: the parts its rack menu takes, by part id, e.g. `["drive_net*", "psu_*"]`. A `*` at the end means "starts with". Others are refused and not listed |
+| `only_parts` | Optional, for racks: the parts its rack menu takes, by part id, e.g. `["drive_net*", "psu_*"]`. A `*` at the end means "starts with". Others are refused and not listed. Needs `"min_modkit": "0.8.3"` |
 | `picture` | Optional `.png` or `.jpg` in the mod folder for the card in the build menu, best square. Default: the picture of `base` |
 | `model` | Optional own 3D model, an `.obj` file in the mod folder. See [Own 3D models](docs/models.md) |
 | `max_cable_m` | Optional longest cable into this object in metres (1 to 1000). See [Longer cables](#longer-cables-experimental) |
