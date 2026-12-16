@@ -243,6 +243,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.cables.max_length(obj, m)`, `max_length_of(obj)` | Longer cable into one object, see [Longer cables](#longer-cables-experimental) |
 | `DCT.ports.add(obj, n, opts)`, `DCT.ports.count(obj)` | Extra cable outputs, see [Extra cable outputs](#extra-cable-outputs) |
 | `DCT.ports.set_active(obj, n, on)`, `DCT.ports.is_active(obj, n)` | Switch output `n` (1 = first) off or on: an output that is off can't be seen and takes no cable, e.g. until the player bought it. Not saved: set it again after a load |
+| `DCT.cables.refresh(obj)` | Has the game lay again every cable into or out of `obj` whose end is more than 15 cm from its socket, e.g. after a mod moved a socket. Returns how many |
 | `DCT.cables.look(obj, { color, plug, radius })` | Colour (`{r, g, b}`, 0 to 1) of the cable into an object and of its plugs, radius in cm (the game's cables 0.9). Kept when the game draws the cable anew; `radius` takes effect then. `nil` gives back the game's look |
 | `DCT.test(name, fn)` | A test an AI assistant can run in the game, see [AI assistants (MCP)](docs/mcp.md) |
 | `DCT.on_begin_play(fn)` | `fn(actor)` right after the BeginPlay of every actor, also while a save loads. Keep it short |

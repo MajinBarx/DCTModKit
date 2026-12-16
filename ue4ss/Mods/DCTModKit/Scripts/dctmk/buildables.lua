@@ -641,8 +641,34 @@ end
 
 local function near(a, b) return math.abs(a - b) <= 0.05 end
 
+local function is_socket(c)
+  local ok, yes = pcall(function() return c:IsA("/Script/AITycoon.DCTCablePortComponent") end)
+  return ok and yes == true
+end
+
+-- Cables at moved sockets: the game builds them a moment after the object (and again while a save loads), so the
+-- ModKit checks a few times: after 1, 3, 8 and 20 seconds.
+local refreshing = {}   -- full name -> true while checks are planned
+local function plan_refresh(actor)
+  local key = ue.full_name(actor)
+  if refreshing[key] then return end
+  refreshing[key] = true
+  local cables = require("dctmk.cables")
+  local steps, i = { 1000, 2000, 5000, 12000 }, 0
+  local function step()
+    i = i + 1
+    if not ue.valid(actor) then refreshing[key] = nil; return end
+    local ok, n = pcall(cables.refresh, actor)
+    if ok and n > 0 then util.log("cables at moved sockets laid again: %d (%s)", n, key) end
+    if not ok then util.err("cables at moved sockets: %s", tostring(n)) end
+    if steps[i + 1] then ue.delay(steps[i + 1], step) else refreshing[key] = nil end
+  end
+  ue.delay(steps[1], step)
+end
+
 local function move_parts(actor, e)
   local changed = false
+  local socket_moved = false
   for _, s in ipairs(e.model_move) do
     if not s.error then
       local p = find_part(actor, s.name)
@@ -655,6 +681,7 @@ local function move_parts(actor, e)
           if want and not (near(l.X, want[1]) and near(l.Y, want[2]) and near(l.Z, want[3])) then
             c:K2_SetRelativeLocation({ X = want[1], Y = want[2], Z = want[3] }, false, {}, false)
             changed = true
+            if is_socket(c) then socket_moved = true end
           end
           if s.rot then
             local r = c.RelativeRotation
@@ -676,6 +703,7 @@ local function move_parts(actor, e)
       if s.error then util.err("[%s] buildable '%s': part %s not moved: %s", e.mod, e.id, s.name, s.error) end
     end
   end
+  if socket_moved then plan_refresh(actor) end
   return changed
 end
 

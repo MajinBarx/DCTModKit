@@ -77,7 +77,17 @@ A bigger model can cover the object's own screen or its repair parts. `move` put
 The names are the names of the parts (components) of the object; `inspect_object` with the MCP server or the
 Ctrl+F8 dump shows them. `ServiceKit` holds the repair parts of power devices, so it moves them all at once.
 A moved part stays visible, as if it were in `keep`. The ModKit puts the parts back in place once a second, so also
-after loading a save. Cable sockets cannot be moved yet.
+after loading a save.
+
+Cable sockets move the same way: `"InputPort"` is the input, `"CablePort"` the output of a transformer, switches have
+`"Outlet1"`, `"Outlet2"`, ... The game lays a cable to where the socket was when it built the cable, so after a socket
+moved the ModKit checks the cables into and out of the object after 1, 3, 8 and 20 seconds and has the game lay any
+cable again whose end is more than 15 cm from its socket. Tested with game build 27393617: a transformer's input moved
+from 22 to 80 cm, the cable stays at the socket after saving and loading.
+
+```json
+"move": { "InputPort": { "at": [-50, 0, 80] }, "CablePort": { "at": [50, 0, 80] } }
+```
 
 ### Doors that open: repair parts
 

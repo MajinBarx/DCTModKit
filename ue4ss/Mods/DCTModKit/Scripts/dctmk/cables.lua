@@ -353,6 +353,94 @@ function cables.look(device, opts)
   return n
 end
 
+-- Cable ends at moved sockets. The game lays a cable to where a socket was when it built the cable (after a load: the
+-- socket's place in the game's own model). When a mod moves a socket, the cable end stays behind until the game builds
+-- the cable again. DCT.cables.refresh(device) makes it do that for every cable into and out of the device whose end is
+-- more than 15 cm from its socket, with the game's own functions (OnRep_Input, OnRep_Sources). Returns how many.
+-- Learned from GlasfaserSchrank by shinobiofgloom (MIT).
+local LINKS = {   -- class, source field, outlet field (0-based), route field, function that builds the cable again
+  { "DCTDistributor", "InputSource", "InputOutlet", "InputRoute", "OnRep_Input" },
+  { "DCTDistributor12", "InputSource", "InputOutlet", "InputRoute", "OnRep_Input" },
+  { "DCTServerRack", "DataSource", "DataOutlet", "DataRoute", "OnRep_Sources" },
+}
+local FAR = 15 * 15
+
+local function where(c)
+  local ok, l = pcall(function() return c:K2_GetComponentLocation() end)
+  return ok and l or nil
+end
+
+-- true when no plug of the route is within 15 cm of the socket
+local function end_far(route, socket)
+  local at = where(socket)
+  if not at then return false end
+  local ok, n = pcall(function() return route.Plugs:GetArrayNum() end)
+  if not ok or not n or n < 1 then return false end   -- never read past the end of a game array: it crashed the game
+  for i = 1, n do
+    local l
+    pcall(function() l = route.Plugs[i]:K2_GetComponentLocation() end)
+    if l then
+      local dx, dy, dz = l.X - at.X, l.Y - at.Y, l.Z - at.Z
+      if dx * dx + dy * dy + dz * dz <= FAR then return false end
+    end
+  end
+  return true
+end
+
+local function same(a, b)
+  if a == b then return true end
+  -- never call a method on an empty object reference: it crashes the game, pcall does not help
+  if not (ue.is_valid(a) and ue.is_valid(b)) then return false end
+  local ok, x, y = pcall(function() return a:GetAddress(), b:GetAddress() end)
+  return ok and x ~= nil and x == y
+end
+
+function cables.refresh(device)
+  if not ue.is_valid(device) then error("DCT.cables.refresh: the device is not valid", 2) end
+  local n, seen = 0, {}
+  local function rebuild(t, fn)
+    if pcall(function() t[fn](t) end) then n = n + 1 end
+  end
+  -- the cable into the device: its end at the device's InputPort
+  for _, link in ipairs(LINKS) do
+    local ok, yes = pcall(function() return device:IsA("/Script/AITycoon." .. link[1]) end)
+    if ok and yes then
+      local route, socket, src
+      pcall(function() route, socket, src = device[link[4]], device.InputPort, device[link[2]] end)
+      if ue.is_valid(route) and ue.is_valid(src) and ue.is_valid(socket) and end_far(route, socket) then
+        rebuild(device, link[5])
+      end
+      break
+    end
+  end
+  -- cables out of the device: their start at the device's output sockets (OutletPorts; a transformer has only its
+  -- CablePort, measured 16.12.2026)
+  local outs, single = 0, nil
+  pcall(function() outs = device.OutletPorts:GetArrayNum() end)
+  if outs == 0 then
+    pcall(function() single = device.CablePort end)
+    if ue.is_valid(single) then outs = 1 else single = nil end
+  end
+  if outs > 0 then
+    for _, link in ipairs(LINKS) do
+      for _, t in ipairs(ue.find_all_current(link[1])) do
+        local aok, key = pcall(function() return t:GetAddress() end)
+        if aok and key and not seen[key] then
+          seen[key] = true
+          local src, o, route
+          pcall(function() src, o, route = t[link[2]], t[link[3]], t[link[4]] end)
+          if ue.is_valid(src) and same(src, device) and type(o) == "number" and o >= 0 and o < outs and ue.is_valid(route) then
+            local socket
+            if single then socket = single else pcall(function() socket = device.OutletPorts[o + 1] end) end
+            if ue.is_valid(socket) and end_far(route, socket) then rebuild(t, link[5]) end
+          end
+        end
+      end
+    end
+  end
+  return n
+end
+
 function cables.status_lines()
   local users = {}
   for id in pairs(cables.users) do users[#users + 1] = id end

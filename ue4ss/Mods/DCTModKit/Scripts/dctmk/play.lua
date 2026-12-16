@@ -236,6 +236,8 @@ end
 -- Idea from GlasfaserSchrank by shinobiofgloom (MIT).
 local function same(a, b)
   if a == b then return true end
+  -- never call a method on an empty object reference: it crashes the game, pcall does not help
+  if not (ue.is_valid(a) and ue.is_valid(b)) then return false end
   local ok, x, y = pcall(function() return a:GetAddress(), b:GetAddress() end)
   return ok and x ~= nil and x == y
 end

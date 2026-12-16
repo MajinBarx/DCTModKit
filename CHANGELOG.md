@@ -10,7 +10,10 @@
   e.g. an orange fiber uplink
 - New: `DCT.game_uses_e()` tells whether E belongs to the game right now (cable in hand, cable socket aimed at, a
   menu open); `DCT.aim` gives `info.socket`. A new pitfall in the README: an own menu on E
-- Thanks to Shinobi: all four come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
+- New: a buildable's model can move cable sockets with `"move"` (`InputPort`, `CablePort`, `Outlet1`, ...); the
+  cables follow, also after loading. `DCT.cables.refresh(obj)` lays cables at moved sockets again. See docs/models.md
+- Fixed: comparing objects never calls a method on an empty object reference (that crashes the game)
+- Thanks to Shinobi: all five come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
 
 ## v0.8.1 – 2026-12-16
 
