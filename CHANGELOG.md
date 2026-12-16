@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.2 – 2026-12-16
 
 - New: `DCT.add_paid(obj, amount)` and `DCT.paid(obj)`: an upgrade bought later for a built object comes back when it
   is demolished, like the build price
@@ -21,7 +21,7 @@
   game's price; the game saves it like anything that was built. `opts.done` gets the new object or the game's reason.
   Idea from the mod Outdoor Area
 - Fixed: comparing objects never calls a method on an empty object reference (that crashes the game)
-- Thanks to Shinobi: all six come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
+- Thanks to Shinobi: the first six come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
 
 ## v0.8.1 – 2026-12-16
 

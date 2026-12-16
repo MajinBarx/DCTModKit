@@ -19,7 +19,7 @@ local toast = require("dctmk.toast")
 local patches = require("dctmk.patches")
 local play = require("dctmk.play")
 
-local api = { VERSION = "0.8.1" }
+local api = { VERSION = "0.8.2" }
 
 function api.create(mod, kit)
   local id = mod.id
