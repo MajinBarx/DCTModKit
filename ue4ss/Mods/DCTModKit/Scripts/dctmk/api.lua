@@ -15,6 +15,7 @@ local json = require("dctmk.json")
 local mcp = require("dctmk.mcp")
 local native_hooks = require("dctmk.native_hooks")
 local keys = require("dctmk.keys")
+local toast = require("dctmk.toast")
 
 local api = { VERSION = "0.7.1" }
 
@@ -106,6 +107,8 @@ function api.create(mod, kit)
   DCT.player = ue.local_player
   DCT.valid = ue.valid               -- DCT.valid(obj): exists and is not destroyed
   DCT.level = ue.company_level       -- company level, nil without a save
+  DCT.toast = toast.show             -- DCT.toast("Saved", "success"): a message in the game's corner, this PC only
+  DCT.language = toast.language      -- "en", "de", ...: the language the game shows
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
   DCT.buildable = buildables.definition -- build definition of a new buildable from buildables/*.json
   DCT.placed = buildables.placed         -- placed objects of a new buildable in the current world

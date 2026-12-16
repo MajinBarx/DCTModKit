@@ -244,6 +244,8 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
 | `DCT.valid(obj)` | `true` if the object exists and is not destroyed. UE4SS' own `obj:IsValid()` still accepts destroyed objects for up to a minute |
 | `DCT.level()` | The company level (the same for all players of a co-op game), `nil` without a save |
+| `DCT.toast(text, kind)` | A message in the game's notification corner, on this PC only. `kind`: `info` (default), `success`, `warning`, `error`. All mods share one queue, 0.7 s apart, because the game merges messages of the same moment |
+| `DCT.language()` | The language the game shows, as two letters: `"en"`, `"de"`, ... (`"en"` if it can't be read) |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
 | `DCT.dll(file)` | Loads a DLL from the mod's `dll` folder, see [DLL mods](#dll-mods-dlldll-experimental) |
@@ -255,7 +257,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 
 #### Pitfalls
 
-Seen in the game. Thanks to 3vilGn0m3 for several of them.
+Seen in the game. Thanks to 3vilGn0m3 and Shinobi for several of them.
 
 - **Nothing in the main menu:** don't load or change game objects before `game_ready`. In one mod that froze the game.
 - **Instanced meshes:** don't move single instances, such as the rails of a cable tray. That was followed by a graphics
@@ -267,6 +269,9 @@ Seen in the game. Thanks to 3vilGn0m3 for several of them.
 - **Buildables stand on the floor:** the game puts everything on the grid at floor height, wherever the player aims.
   Things that hang, like the game's cable trays, set their height themselves.
 - **Key binds:** use `DCT.key`, not UE4SS' `RegisterKeyBind`, which runs on a second thread.
+- **Toasts:** the game merges notifications that come in the same moment, so only the last ones show. `DCT.toast` waits
+  between them.
+- **Stacking:** switching `Placement.bAllowStacking` off while the player aims does not stop a stack from growing.
 
 #### In-game UI (experimental)
 
