@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.7.0 – 2026-12-16
+
+- New (experimental): **native hooks** for DLL mods. A DLL can take over functions of the game, also C++ code that
+  Lua can't reach: at the start of a function (inline, with MinHook) or in a class's table of virtual functions
+  (vtable). C API in `native/dctmk_hooks.h`. Hooks, code patches and longer cables refuse each other's places.
+  Guide: [docs/hooks.md](docs/hooks.md)
+- New: `DCT.on_native(name, fn)` gets events that native hooks post, on the game thread; `DCT.native_hooks()` lists
+  the hooks that are on
+- New example mod ExampleHooks (disabled): its DLL hooks the native code of `DCTServerRack:GetRackTier` and reports
+  every result to Lua
+- When UE4SS restarts the Lua mods, the ModKit removes all native hooks; the mods set them again when they load
+- `native/THIRD_PARTY_NOTICES.md` contains the license of MinHook (BSD 2-Clause)
+
 ## v0.6.1 – 2026-12-15
 
 - New: **Find a value** (Ctrl+F6), a menu in the game that searches every tweakable value (the same as the Ctrl+F8
