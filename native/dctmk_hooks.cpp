@@ -218,7 +218,7 @@ void dctmk_hooked_bytes(std::vector<std::pair<std::string, std::vector<uint8_t>>
   for (auto& h : g_hooks) if (h.kind == Kind::Inline) out.push_back({"hook " + who(h), h.before});
 }
 
-// hooks | events | hook_remove <owner> <name> | hook_remove_owner <owner>. Returns false if it is none of these.
+// hooks | events | hook_remove <owner> <name> | hook_remove_owner <owner> | hook_remove_all. Returns false if it is none of these.
 bool dctmk_hooks_command(const std::vector<std::string>& a, std::string& msg, std::string& err) {
   if (a[0] == "hooks") {
     Lock l(dctmk_lock());
@@ -247,11 +247,11 @@ bool dctmk_hooks_command(const std::vector<std::string>& a, std::string& msg, st
     err = "no such hook";
     return true;
   }
-  if (a[0] == "hook_remove_owner" && a.size() == 2) {
+  if ((a[0] == "hook_remove_owner" && a.size() == 2) || a[0] == "hook_remove_all") {
     Lock l(dctmk_lock());
     size_t n = 0;
     for (size_t i = g_hooks.size(); i-- > 0;) {
-      if (g_hooks[i].owner != a[1]) continue;
+      if (a[0] == "hook_remove_owner" && g_hooks[i].owner != a[1]) continue;
       std::string id = who(g_hooks[i]), e = remove_at(i);
       if (e.empty()) ++n; else err += (err.empty() ? "" : "; ") + id + ": " + e;
     }

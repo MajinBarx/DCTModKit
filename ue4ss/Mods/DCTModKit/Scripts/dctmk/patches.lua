@@ -62,6 +62,9 @@ function patches.init(native_dir, mods_dir)
   if util.exists(util.join(native_dir, "result.txt")) then
     local r = call({ "revert_all" })[1]
     if not r.ok then util.err("code patches: %s", r.message) end
+    -- Native hooks of DLL mods too: the mods set them again when they load.
+    r = call({ "hook_remove_all" })[1]
+    if not r.ok then util.err("native hooks: %s", r.message) end
   end
 end
 

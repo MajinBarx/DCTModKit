@@ -13,8 +13,9 @@ local ports = require("dctmk.ports")
 local ui = require("dctmk.ui")
 local json = require("dctmk.json")
 local mcp = require("dctmk.mcp")
+local native_hooks = require("dctmk.native_hooks")
 
-local api = { VERSION = "0.6.1" }
+local api = { VERSION = "0.7.0" }
 
 function api.create(mod, kit)
   local id = mod.id
@@ -57,6 +58,11 @@ function api.create(mod, kit)
     end
     return ue.register_hook(fn_path, wrap(pre, "pre") or function() end, wrap(post, "post"))
   end
+
+  -- Events that native hooks of DLL mods post (dctmk_hooks.h: dctmk.event(name, text)). fn(text) runs on the game thread.
+  function DCT.on_native(name, fn) native_hooks.on(id, name, fn) end
+  -- Native hooks that are on: { { owner, name, kind, at }, ... }, or nil and the reason.
+  DCT.native_hooks = native_hooks.list
 
   -- Timers --------------------------------------------------------------------
   -- fn returns true to stop. Runs on the game thread.

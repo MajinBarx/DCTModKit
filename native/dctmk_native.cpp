@@ -23,6 +23,7 @@
 //   events                         (takes the events hooks posted: dropped count, then name:data in hex)
 //   hook_remove <owner> <name>
 //   hook_remove_owner <owner>
+//   hook_remove_all                (after UE4SS restarted the Lua mods; they hook again when they load)
 // DLLs of mods hook functions with the C API in dctmk_hooks.h (dctmk_hooks.cpp).
 // Byte fields are hex ("84 C0 74"); <find> may contain ?? wildcards.
 // Result, one line per command:  <id> TAB ok|error TAB <message>
@@ -1089,7 +1090,7 @@ void run() {
     } else if (a[0] == "selftest") {
       e = do_selftest(msg);
     } else if (dctmk_hooks_command(a, msg, e)) {
-      if (a[0] == "hooks" || a[0] == "events") id = a[0];
+      if (a[0] == "hooks" || a[0] == "events" || a[0] == "hook_remove_all") id = a[0];
     } else {
       e = "unknown command";
     }

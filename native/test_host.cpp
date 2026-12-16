@@ -217,6 +217,8 @@ int main(int argc, char** argv) {
     ok = hv("ModV", "Bad", &notobj, 0, reinterpret_cast<void*>(&more_sides), reinterpret_cast<void**>(&g_vorig));
     check("object without vtable refused", ok == 0, err());
     r = call("hook_remove_owner\tModV\n"); check("hook_remove_owner", has(r, "1 removed") && vcall(s) == 3, r);
+    ok = hv("ModV", "Sides", s, 0, reinterpret_cast<void*>(&more_sides), reinterpret_cast<void**>(&g_vorig));
+    r = call("hook_remove_all\n"); check("hook_remove_all", ok == 1 && has(r, "hook_remove_all\tok\t1 removed") && vcall(s) == 3, r);
     delete s; delete s2;
 
     // events

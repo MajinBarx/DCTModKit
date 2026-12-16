@@ -1,0 +1,9 @@
+{
+  "id": "ExampleHooks",
+  "name": "Example: native hooks",
+  "version": "1.0.0",
+  "description": "Shows how a DLL hooks a function of the game and tells Lua about it. Build the DLL with src/build.ps1, then set 'enabled' to true in mod.json.",
+  "enabled": false,
+  "min_modkit": "0.7.0",
+  "multiplayer": "any"
+}

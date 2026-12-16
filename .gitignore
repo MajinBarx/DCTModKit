@@ -11,3 +11,5 @@ DCTMods/ExampleDll/dll/
 # MCP bridge files and its switch (per player)
 DCTMods/_mcp/
 DCTMods/mcp.txt
+# Built by DCTMods/ExampleHooks/src/build.ps1
+DCTMods/ExampleHooks/dll/
