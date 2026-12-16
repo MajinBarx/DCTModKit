@@ -123,6 +123,8 @@ function api.create(mod, kit)
   DCT.money = play.money
   DCT.add_money = play.add_money     -- DCT.add_money(5000, "other"): host only
   DCT.spend_money = play.spend_money -- true when paid; host only
+  DCT.add_paid = play.add_paid       -- DCT.add_paid(actor, 50000): demolishing gives it back too; host only
+  DCT.paid = play.paid               -- what was paid for a built thing, or nil
   -- DCT.on_can_place(function(request) if ... then return "Not here" end end): a veto on building
   function DCT.on_can_place(fn) play.on_can_place(id, fn) end
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
@@ -134,6 +136,8 @@ function api.create(mod, kit)
   DCT.ports = {
     add = ports.add,       -- DCT.ports.add(device, total, { at = { {x=,y=,z=}, ... }, step = 8 })
     count = ports.count,   -- outputs of a device, or nil
+    set_active = ports.set_active, -- DCT.ports.set_active(device, 5, false): output 5 can't be seen or used
+    is_active = ports.is_active,
   }
   -- A test the MCP server (dctmk_mcp.exe) can run in the game: fn(check), check.ok(cond, msg),
   -- check.equal(got, want, msg), check.note(msg). An error fails the test.
@@ -162,6 +166,7 @@ function api.create(mod, kit)
     max_length = function(target, metres) return cables.max_length(id, target, metres) end,
     max_length_of = cables.max_length_of,
     describe = cables.describe,
+    look = cables.look,    -- DCT.cables.look(device, { color = {1, 0.28, 0}, plug = {1, 0.6, 0}, radius = 0.4 })
   }
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.

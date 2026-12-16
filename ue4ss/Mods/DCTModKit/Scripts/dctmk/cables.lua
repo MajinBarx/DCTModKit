@@ -229,6 +229,130 @@ function cables.describe(target)
     table.concat(parts, ", "), route:GetAddress(), native, dpart)
 end
 
+-- The look of the cable that ends at a device (its InputRoute): colour of the tube and the plugs, thickness.
+-- DCT.cables.look(device, { color = {1, 0.28, 0}, plug = {1, 0.6, 0.02}, radius = 0.4 }); nil puts the game's look back.
+-- The game draws the cable anew when it is plugged or a save loads, so the ModKit paints it again once a second.
+-- radius (cm, the game's cables 0.9) takes effect when the game draws the cable anew. Idea from GlasfaserSchrank by
+-- shinobiofgloom (MIT).
+cables.looks = {}   -- full name of the device -> { device, opts, old = { tube, plug, radius } }
+local looks_running = false
+
+local function rgb(v, what)
+  if v == nil then return nil end
+  if type(v) ~= "table" then error(what .. " must be {r, g, b}", 0) end
+  local r, g, b = v[1] or v.r or v.R, v[2] or v.g or v.G, v[3] or v.b or v.B
+  for _, x in ipairs({ r, g, b }) do
+    if type(x) ~= "number" or x < 0 or x > 10 then error(what .. " must be {r, g, b} with numbers from 0 to 1", 0) end
+  end
+  return { R = r, G = g, B = b, A = 1 }
+end
+
+-- The meshes the game made for the cable into the device: { tube = {...}, plug = {...} } with their materials.
+local function cable_parts(device)
+  local out = { tube = {}, plug = {} }
+  local cls = ue.find_object("/Script/Engine.PrimitiveComponent")
+  if not cls then return out end
+  local ok, list = pcall(function() return device:K2_GetComponentsByClass(cls) end)
+  if not ok or not list then return out end
+  for i = 1, #list do
+    local c = list[i]
+    if type(c) == "userdata" and c.get then c = c:get() end
+    if ue.is_valid(c) then
+      -- Never call a method on an empty material: UE4SS gives a non-nil object for it, and the game crashes.
+      local mok, mid = pcall(function() return c:GetMaterial(0) end)
+      if mok and ue.is_valid(mid) and tostring(ue.full_name(mid)):find("InputRoute", 1, true) then
+        local cl = ue.short_name(c:GetClass())
+        local mesh = ""
+        pcall(function() local sm = c.StaticMesh; if ue.is_valid(sm) then mesh = ue.short_name(sm) end end)
+        if cl == "DynamicMeshComponent" then table.insert(out.tube, mid)
+        elseif mesh == "SM_DCT_CablePlug" then table.insert(out.plug, mid) end
+      end
+    end
+  end
+  return out
+end
+
+local function color_of(mid)
+  local ok, c = pcall(function() return mid:K2_GetVectorParameterValue(FName("Color")) end)
+  if ok and c then return { R = c.R, G = c.G, B = c.B, A = c.A } end
+  return nil
+end
+
+local function same_color(a, b)
+  return a and b and math.abs(a.R - b.R) < 0.002 and math.abs(a.G - b.G) < 0.002 and math.abs(a.B - b.B) < 0.002
+end
+
+-- Paints one device; returns how many parts were changed.
+local function paint(l)
+  local d, n = l.device, 0
+  local route
+  pcall(function() route = d.InputRoute end)
+  if l.radius and ue.is_valid(route) then
+    local ok, cur = pcall(function() return route.DataRadius end)
+    if ok and type(cur) == "number" then
+      l.old.radius = l.old.radius or cur
+      if math.abs(cur - l.radius) > 0.001 then route.DataRadius = l.radius; n = n + 1 end
+    end
+  end
+  local parts = cable_parts(d)
+  for kind, want in pairs({ tube = l.color, plug = l.plug }) do
+    for _, mid in ipairs(parts[kind]) do
+      local now = color_of(mid)
+      l.old[kind] = l.old[kind] or now
+      if not same_color(now, want) then
+        mid:SetVectorParameterValue(FName("Color"), want)
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
+
+function cables.keep_looks()
+  local n = 0
+  for key, l in pairs(cables.looks) do
+    if not ue.is_valid(l.device) then
+      cables.looks[key] = nil
+    else
+      local ok, c = pcall(paint, l)
+      if ok then n = n + c else util.err("cable look of %s: %s", key, tostring(c)); cables.looks[key] = nil end
+    end
+  end
+  return n
+end
+
+function cables.look(device, opts)
+  if not ue.is_valid(device) then error("DCT.cables.look: the device is not valid", 2) end
+  local key = ue.full_name(device)
+  local old = cables.looks[key]
+  if opts == nil then
+    cables.looks[key] = nil
+    if old then
+      local back = { device = device, old = {}, radius = old.old.radius, color = old.old.tube, plug = old.old.plug }
+      pcall(paint, back)
+    end
+    return 0
+  end
+  if type(opts) ~= "table" then error("DCT.cables.look: options expected, or nil", 2) end
+  local radius = opts.radius
+  if radius ~= nil and (type(radius) ~= "number" or radius < 0.05 or radius > 5) then
+    error("DCT.cables.look: radius must be 0.05 to 5 cm", 2)
+  end
+  local ok, color = pcall(rgb, opts.color, "color"); if not ok then error("DCT.cables.look: " .. color, 2) end
+  local pok, plug = pcall(rgb, opts.plug, "plug"); if not pok then error("DCT.cables.look: " .. plug, 2) end
+  local l = { device = device, color = color, plug = plug, radius = radius, old = old and old.old or {} }
+  cables.looks[key] = l
+  local n = paint(l)
+  if not looks_running then
+    looks_running = true
+    ue.loop(1000, function()
+      util.try("cable looks", cables.keep_looks)
+      if next(cables.looks) == nil then looks_running = false; return true end
+    end)
+  end
+  return n
+end
+
 function cables.status_lines()
   local users = {}
   for id in pairs(cables.users) do users[#users + 1] = id end

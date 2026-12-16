@@ -205,6 +205,52 @@ function play.spend_money(amount, cat)
   return gs:TrySpendMoney(amount, c) == true
 end
 
+-- What the player paid for a built thing: the game gives (a share of) it back when the thing is demolished.
+-- DCT.add_paid(actor, amount) adds to it, e.g. for an upgrade bought later. Host only. Returns the new sum or nil.
+-- Idea from GlasfaserSchrank by shinobiofgloom (MIT).
+local function same(a, b)
+  if a == b then return true end
+  local ok, x, y = pcall(function() return a:GetAddress(), b:GetAddress() end)
+  return ok and x ~= nil and x == y
+end
+
+function play.add_paid(actor, amount)
+  amount = math.tointeger(amount) or error("DCT.add_paid: whole number expected", 2)
+  if not ue.valid(actor) or not ue.has_authority() then return nil end
+  for _, manager in ipairs(ue.find_all_current("BaquBuildManager")) do
+    local n = 0
+    pcall(function() n = #manager.Placed end)
+    for i = 1, n do
+      local ok, sum = pcall(function()
+        local entry = manager.Placed[i]
+        if not same(entry.Actor, actor) then return nil end
+        local now = entry.PaidCost
+        local want = math.max(0, now + amount)
+        entry.PaidCost = want
+        return entry.PaidCost
+      end)
+      if ok and sum then return sum end
+    end
+  end
+  return nil
+end
+
+function play.paid(actor)
+  if not ue.valid(actor) then return nil end
+  for _, manager in ipairs(ue.find_all_current("BaquBuildManager")) do
+    local n = 0
+    pcall(function() n = #manager.Placed end)
+    for i = 1, n do
+      local ok, sum = pcall(function()
+        local entry = manager.Placed[i]
+        if same(entry.Actor, actor) then return entry.PaidCost end
+      end)
+      if ok and sum then return sum end
+    end
+  end
+  return nil
+end
+
 -- Company level ---------------------------------------------------------------------
 -- "level_up"(new_level, old_level) when the company level rises. Not when a save loads.
 

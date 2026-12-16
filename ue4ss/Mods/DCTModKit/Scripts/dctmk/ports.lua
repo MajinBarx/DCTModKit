@@ -18,6 +18,34 @@ end
 -- Number of outputs of a device, or nil when it has none.
 function ports.count(device) return ue.is_valid(device) and count(device) or nil end
 
+local function port(device, n)
+  if not ue.is_valid(device) then error("the device is not valid", 0) end
+  n = math.tointeger(n)
+  local total = count(device)
+  if not total then error("the device has no outputs", 0) end
+  if not n or n < 1 or n > total then error("there is no output " .. tostring(n) .. " (1 to " .. total .. ")", 0) end
+  local p = device.OutletPorts[n]
+  if not ue.is_valid(p) then error("output " .. n .. " is not valid", 0) end
+  return p
+end
+
+-- Switches output n (1 = first) off or on: an output that is off can't be seen and takes no cable, e.g. until the
+-- player bought it. The game does not save it: switch outputs off again after a load. Idea from GlasfaserSchrank by
+-- shinobiofgloom (MIT).
+function ports.set_active(device, n, on)
+  local p = port(device, n)
+  on = on ~= false
+  p:SetVisibility(on, true)
+  local ok, sphere = pcall(function() return p.CatchSphere end)
+  if ok and ue.is_valid(sphere) then sphere:SetCollisionEnabled(on and 1 or 0) end
+end
+
+function ports.is_active(device, n)
+  local p = port(device, n)
+  local ok, vis = pcall(function() return p:IsVisible() end)
+  return not ok or vis == true
+end
+
 local function copy_port(device, last, at)
   local xf = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = at.x, Y = at.y, Z = at.z },
     Scale3D = { X = 1, Y = 1, Z = 1 } }
