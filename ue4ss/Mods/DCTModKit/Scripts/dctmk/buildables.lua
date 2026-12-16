@@ -100,9 +100,53 @@ local function parse(mod, b, mod_dir)
     if m.up ~= nil and m.up ~= "y" and m.up ~= "z" then error("'model' up must be \"y\" or \"z\"", 0) end
     if m.scale ~= nil then check_number(m.scale, "model scale", 0.001, 100000) end
     if m.keep ~= nil and type(m.keep) ~= "table" then error("'model' keep must be a list of names", 0) end
+    local keep = {}
+    for _, n in ipairs(m.keep or {}) do keep[#keep + 1] = n end
+    if m.move ~= nil then
+      if type(m.move) ~= "table" or next(m.move) == nil or #m.move > 0 then
+        error("'model' move must be an object like { \"Screen\": { \"by\": [17, 0, 0] } }", 0)
+      end
+      local function vec(v, what, len)
+        if type(v) == "number" and len == 1 then return { v, v, v } end
+        if type(v) ~= "table" or #v ~= 3 then error("'model' move " .. what .. " must be a list of 3 numbers", 0) end
+        for i = 1, 3 do
+          if type(v[i]) ~= "number" or v[i] ~= v[i] or math.abs(v[i]) > 100000 then
+            error("'model' move " .. what .. " must be a list of 3 numbers", 0)
+          end
+        end
+        return { v[1], v[2], v[3] }
+      end
+      e.model_move = {}
+      for name, mv in pairs(m.move) do
+        if type(name) ~= "string" or not name:match("^[%a_][%w_]*$") then
+          error("'model' move: '" .. tostring(name) .. "' is not a part name", 0)
+        end
+        if type(mv) ~= "table" then error("'model' move " .. name .. " must be an object", 0) end
+        for k in pairs(mv) do
+          if k ~= "at" and k ~= "by" and k ~= "rot" and k ~= "scale" then
+            error("'model' move " .. name .. ": unknown '" .. tostring(k) .. "' (at, by, rot, scale)", 0)
+          end
+        end
+        if mv.at ~= nil and mv.by ~= nil then error("'model' move " .. name .. ": use 'at' or 'by', not both", 0) end
+        if mv.at == nil and mv.by == nil and mv.rot == nil and mv.scale == nil then
+          error("'model' move " .. name .. " needs at, by, rot or scale", 0)
+        end
+        local s = { name = name }
+        if mv.at ~= nil then s.at = vec(mv.at, name .. ".at") end
+        if mv.by ~= nil then s.by = vec(mv.by, name .. ".by") end
+        if mv.rot ~= nil then s.rot = vec(mv.rot, name .. ".rot") end
+        if mv.scale ~= nil then
+          s.scale = vec(mv.scale, name .. ".scale", 1)
+          for i = 1, 3 do if s.scale[i] <= 0 then error("'model' move " .. name .. ".scale must be above 0", 0) end end
+        end
+        e.model_move[#e.model_move + 1] = s
+        keep[#keep + 1] = name   -- a moved part is meant to be seen
+      end
+      table.sort(e.model_move, function(a, c) return a.name < c.name end)
+    end
     local ok, model = pcall(mesh.load_file, util.join(mod_dir, f), { up = m.up, scale = m.scale, flip = m.flip == true })
     if not ok then error("'model' " .. f .. ": " .. tostring(model), 0) end
-    e.model, e.model_keep = model, m.keep
+    e.model, e.model_keep = model, keep
   end
   return e
 end
@@ -505,6 +549,78 @@ local function give_values(actor, e)
   return changed
 end
 
+-- Parts of the object moved to fit the model ("model": { "move": ... }), set again after loads.
+local part_cache = {}   -- full name of the actor -> part name -> { c = component, orig = original place }
+local part_count = 0
+
+local function find_part(actor, name)
+  local key = ue.full_name(actor)
+  local parts = part_cache[key]
+  if not parts then
+    if part_count > 1000 then part_cache, part_count = {}, 0 end
+    parts = {}; part_cache[key] = parts; part_count = part_count + 1
+  end
+  local p = parts[name]
+  if p and ue.is_valid(p.c) then return p end
+  local cls = ue.find_object("/Script/Engine.SceneComponent")
+  if not cls then return nil end
+  local ok, list = pcall(function() return actor:K2_GetComponentsByClass(cls) end)
+  if not ok or not list then return nil end
+  for i = 1, #list do
+    local c = list[i]
+    if type(c) == "userdata" and c.get then c = c:get() end
+    local nok, n = pcall(function() return c:GetFName():ToString() end)
+    if nok and n == name and ue.is_valid(c) then
+      local l = c.RelativeLocation
+      -- The original place stays from the first time: a part found again after a load starts there too.
+      p = { c = c, orig = p and p.orig or { l.X, l.Y, l.Z } }
+      parts[name] = p
+      return p
+    end
+  end
+  return nil
+end
+
+local function near(a, b) return math.abs(a - b) <= 0.05 end
+
+local function move_parts(actor, e)
+  local changed = false
+  for _, s in ipairs(e.model_move) do
+    if not s.error then
+      local p = find_part(actor, s.name)
+      if not p then
+        s.error = "the object has no part '" .. s.name .. "'"
+      else
+        local ok, err = pcall(function()
+          local c, l = p.c, p.c.RelativeLocation
+          local want = s.at or (s.by and { p.orig[1] + s.by[1], p.orig[2] + s.by[2], p.orig[3] + s.by[3] })
+          if want and not (near(l.X, want[1]) and near(l.Y, want[2]) and near(l.Z, want[3])) then
+            c:K2_SetRelativeLocation({ X = want[1], Y = want[2], Z = want[3] }, false, {}, false)
+            changed = true
+          end
+          if s.rot then
+            local r = c.RelativeRotation
+            if not (near(r.Pitch, s.rot[1]) and near(r.Yaw, s.rot[2]) and near(r.Roll, s.rot[3])) then
+              c:K2_SetRelativeRotation({ Pitch = s.rot[1], Yaw = s.rot[2], Roll = s.rot[3] }, false, {}, false)
+              changed = true
+            end
+          end
+          if s.scale then
+            local sc = c.RelativeScale3D
+            if not (near(sc.X, s.scale[1]) and near(sc.Y, s.scale[2]) and near(sc.Z, s.scale[3])) then
+              c:SetRelativeScale3D({ X = s.scale[1], Y = s.scale[2], Z = s.scale[3] })
+              changed = true
+            end
+          end
+        end)
+        if not ok then s.error = tostring(err) end
+      end
+      if s.error then util.err("[%s] buildable '%s': part %s not moved: %s", e.mod, e.id, s.name, s.error) end
+    end
+  end
+  return changed
+end
+
 -- Gives placed objects their name and model. Returns how many objects were changed.
 function buildables.fix_names()
   local fixed = 0
@@ -536,6 +652,7 @@ function buildables.fix_names()
         util.err("[%s] buildable '%s': model not shown: %s", e.mod, e.id, e.model_error)
       end
     end
+    if e.model and e.model_move and move_parts(actor, e) then fixed = fixed + 1 end
   end)
   return fixed
 end

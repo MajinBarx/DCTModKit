@@ -4,6 +4,9 @@
 
 - New: `"set"` in `buildables/*.json` gives the placed objects of a new buildable their own values, e.g. a copy of
   the large transformer with `"set": { "CapacityKW": 400 }`. Asked for by Oxren (Better Transformers)
+- New: `"move"` in a buildable's model moves the object's own parts to fit the model, e.g. the live screen of a
+  transformer onto the front panel of a bigger model: `"move": { "Screen": { "by": [18, 0, 0] } }`. See docs/models.md
+- Fixed: a machine screen now shows a value set by `"set"` at once, not only when the machine's state changes
 
 ## v0.8.0 – 2026-12-16
 

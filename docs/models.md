@@ -46,10 +46,33 @@ MyMod/
 | `scale` | Units of the file in centimetres. Default `100`: the file is in metres |
 | `flip` | `true` if the model looks inside out |
 | `keep` | Names of the object's own parts that stay visible, e.g. `["StatusLed", "Screen"]` |
+| `move` | Moves the object's own parts so they fit the model. Needs `"min_modkit": "0.8.1"`, see below |
 
 Placed objects and the ghost while placing show the model. The object's own meshes, its screen and its texts are hidden,
 except those in `keep`. Cable sockets always stay visible, so cables can be plugged in; place the model so that they
 sit on its surface. Collision and the sockets stay where they are on the base: the model only changes the look.
+
+### Moving parts to the model
+
+A bigger model can cover the object's own screen or its repair parts. `move` puts them where the model needs them:
+
+```json
+"model": { "file": "models/NOX400.obj", "keep": ["StatusLed"],
+  "move": { "Screen":     { "by": [18, 0, 0] },
+            "ServiceKit": { "at": [60, -20, 5], "rot": [0, 90, 0], "scale": 1.5 } } }
+```
+
+| Field | Meaning |
+|---|---|
+| `by` | Moves the part by `[x, y, z]` cm from its own place. X is the object's front |
+| `at` | Puts the part at `[x, y, z]` cm, relative to what it hangs on (for most parts the object itself). Not with `by` |
+| `rot` | Turns the part to `[pitch, yaw, roll]` degrees |
+| `scale` | Size of the part: one number or `[x, y, z]` |
+
+The names are the names of the parts (components) of the object; `inspect_object` with the MCP server or the
+Ctrl+F8 dump shows them. `ServiceKit` holds the repair parts of power devices, so it moves them all at once.
+A moved part stays visible, as if it were in `keep`. The ModKit puts the parts back in place once a second, so also
+after loading a save. Cable sockets and collision cannot be moved yet.
 
 ## From Lua
 
