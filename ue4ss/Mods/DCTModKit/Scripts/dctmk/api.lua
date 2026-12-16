@@ -16,7 +16,7 @@ local mcp = require("dctmk.mcp")
 local native_hooks = require("dctmk.native_hooks")
 local keys = require("dctmk.keys")
 
-local api = { VERSION = "0.7.0" }
+local api = { VERSION = "0.7.1" }
 
 function api.create(mod, kit)
   local id = mod.id

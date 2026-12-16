@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-static const char* kVersion = "0.7.0";
+static const char* kVersion = "0.7.1";
 
 // JSON -----------------------------------------------------------------------------------------------------------
 

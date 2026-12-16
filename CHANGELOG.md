@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.7.1 – 2026-12-16
 
 - Fixed: key binds could crash the game together with a hook. UE4SS runs `RegisterKeyBind` on its own thread, in
   the Lua state that hooks use on the game thread (UE4SS issue #1445). Now `dctmk_native.dll` watches the keys on
