@@ -2,7 +2,7 @@
 --
 --   { "buildables": [ { "id": "FiberCabinet", "base": "NetworkSwitch8", "name": "Fiber cabinet",
 --                       "description": "...", "price": 4500, "category": "Cable management",
---                       "unlock_level": 4, "outputs": 30 } ] }
+--                       "unlock_level": 4, "outputs": 30, "set": { "CapacityKW": 400 } } ] }
 --
 -- A new buildable is a copy of an existing build definition in memory, added to the game's build
 -- catalog right after its base. It places the same actor as its base.
@@ -64,6 +64,24 @@ local function parse(mod, b, mod_dir)
     cables.users[mod] = true
   end
   if b.outputs ~= nil then e.outputs = check_number(b.outputs, "outputs", 1, 128, true) end
+  if b.set ~= nil then
+    if type(b.set) ~= "table" or next(b.set) == nil or #b.set > 0 then
+      error("'set' must be an object like { \"CapacityKW\": 400 }", 0)
+    end
+    e.set = {}
+    for path, v in pairs(b.set) do
+      if type(path) ~= "string" or not path:match("^%a[%w_]*$") and not path:match("^%a[%w_]*[%.%w_]*$") then
+        error("'set': '" .. tostring(path) .. "' is not a property name", 0)
+      end
+      local t = type(v)
+      if t ~= "number" and t ~= "boolean" and t ~= "string" then
+        error("'set': " .. path .. " must be a number, true/false or a text", 0)
+      end
+      if t == "number" and v ~= v then error("'set': " .. path .. " is not a number", 0) end
+      e.set[#e.set + 1] = { path = path, value = v }
+    end
+    table.sort(e.set, function(a, c) return a.path < c.path end)
+  end
   if b.picture ~= nil then
     local f = check_text(b.picture, "picture"):gsub("\\", "/")
     if f:find("..", 1, true) or f:match("^/") or f:match("^%a:") or not f:lower():match("%.png$") and not f:lower():match("%.jpe?g$") then
@@ -458,6 +476,33 @@ function buildables.watch_outputs()
   end
 end
 
+-- Values of the placed object ("set"). Set again whenever the game puts its own value back, e.g. after a load.
+local function same_value(now, want)
+  if type(want) == "number" then return type(now) == "number" and math.abs(now - want) <= 1e-4 * math.max(1, math.abs(want)) end
+  if type(want) == "string" then
+    local ok, s = pcall(function() return type(now) == "string" and now or now:ToString() end)
+    return ok and s == want
+  end
+  return now == want
+end
+
+local function give_values(actor, e)
+  local changed = false
+  for _, s in ipairs(e.set) do
+    if not s.error then
+      local ok, now = pcall(ue.get_path, actor, s.path)
+      if not ok or now == nil then
+        s.error = ok and "no such property" or tostring(now)
+      elseif not same_value(now, s.value) then
+        local sok, err = pcall(ue.set_path, actor, s.path, s.value)
+        if sok then changed = true else s.error = tostring(err) end
+      end
+      if s.error then util.err("[%s] buildable '%s': %s not set: %s", e.mod, e.id, s.path, s.error) end
+    end
+  end
+  return changed
+end
+
 -- Gives placed objects their name and model. Returns how many objects were changed.
 function buildables.fix_names()
   local fixed = 0
@@ -479,6 +524,7 @@ function buildables.fix_names()
       fixed = fixed + 1
     end
     if e.outputs and give_outputs(actor, e, false) then fixed = fixed + 1 end
+    if e.set and give_values(actor, e) then fixed = fixed + 1 end
     if e.model and not mesh.look_of(actor) then
       local mok, err = pcall(mesh.apply, actor, e.model, { keep = e.model_keep })
       if mok then
