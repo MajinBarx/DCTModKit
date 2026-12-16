@@ -6,7 +6,9 @@
 --   - written while a game runs and its numbers are the live ones: the game was just saved to that slot;
 --   - at game_ready: the newest object of the last 3 minutes whose numbers fit the world is the save just loaded.
 -- A new game has no slot until its first save; its data is kept until then, like the game keeps the world.
--- The data of a mod is the file DCTMods/<mod>/saves/<slot>.json, written each time the game saves.
+-- The data of a mod is the file DCTMods/_saves/<mod id>/<slot>.json, written each time the game saves. Not in the mod's
+-- own folder: a launcher replaces that folder on every update of the mod. Folders that start with "_" are no mods for
+-- the ModKit nor for the launcher.
 -- Idea and measurements from GlasfaserSchrank by shinobiofgloom (MIT).
 local util = require("dctmk.util")
 local ue = require("dctmk.ue")
@@ -49,7 +51,12 @@ local function valid_slot(s)
   return type(s) == "string" and s:match("^[%w_%-%.]+$") ~= nil and #s <= 120 and not s:find("^Backup_")
 end
 
-local function file_of(id, slot) return util.join(saves.dirs[id], "saves", slot .. ".json") end
+-- DCTMods/_saves/<mod id>: next to the mod folders
+local function dir_of(id)
+  local mods = saves.dirs[id]:match("^(.*)[/\\][^/\\]+[/\\]?$") or saves.dirs[id]
+  return util.join(mods, "_saves", id)
+end
+local function file_of(id, slot) return util.join(dir_of(id), slot .. ".json") end
 
 local function read(id, slot)
   local src = util.read_file(file_of(id, slot))
@@ -66,7 +73,9 @@ function saves.write_all(why)
   local n = 0
   for id, t in pairs(saves.data) do
     if next(t) ~= nil or util.exists(file_of(id, saves.slot)) then
-      util.mkdir(util.join(saves.dirs[id], "saves"))
+      -- one level at a time: the native helper makes no parent folders
+      util.mkdir((dir_of(id):gsub("[/\\][^/\\]+$", "")))
+      util.mkdir(dir_of(id))
       local doc = { slot = saves.slot, name = saves.name, written = os.date("%Y-%m-%d %H:%M:%S"), data = t }
       local ok, text = pcall(json.encode, doc, true)
       if not ok then

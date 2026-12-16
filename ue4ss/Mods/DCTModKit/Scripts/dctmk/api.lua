@@ -127,7 +127,7 @@ function api.create(mod, kit)
   DCT.spend_money = play.spend_money -- true when paid; host only
   DCT.add_paid = play.add_paid       -- DCT.add_paid(actor, 50000): demolishing gives it back too; host only
   DCT.paid = play.paid               -- what was paid for a built thing, or nil
-  -- Data per save: a table the ModKit writes to DCTMods/<mod>/saves/<slot>.json each time the game saves.
+  -- Data per save: a table the ModKit writes to DCTMods/_saves/<mod>/<slot>.json each time the game saves.
   -- Call it once when main.lua loads (that starts the watch), then use it after "save_loaded". nil without a game.
   function DCT.save_data() return require("dctmk.saves").data_of(id, mod.dir) end
   DCT.place = play.place  -- DCT.place("MyBuildable", { x = 0, y = 0, yaw = 90 }, { done = fn(actor, why) }): host only

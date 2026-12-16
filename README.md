@@ -390,7 +390,8 @@ end)
 ```
 
 - `DCT.save_data()` gives the table of the save in play, `nil` without a game. The ModKit writes it to
-  `DCTMods/<mod>/saves/<slot>.json` each time the game saves (also autosaves), and reads it when that save loads.
+  `DCTMods/_saves/<mod id>/<slot>.json` each time the game saves (also autosaves), and reads it when that save loads.
+  Not in the mod's own folder: a launcher replaces that folder when the mod is updated.
   Values: what JSON holds (tables, strings, numbers, true/false). Keys of objects in the world: their place, not their
   name, which changes with every game start.
 - `DCT.save_slot()` gives `slot, name`, e.g. `"DCT_20261213202729_Testing", "Testing"`, or `nil` for a new game.

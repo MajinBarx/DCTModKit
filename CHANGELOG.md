@@ -12,7 +12,7 @@
   menu open); `DCT.aim` gives `info.socket`. A new pitfall in the README: an own menu on E
 - New: a buildable's model can move cable sockets with `"move"` (`InputPort`, `CablePort`, `Outlet1`, ...); the
   cables follow, also after loading. `DCT.cables.refresh(obj)` lays cables at moved sockets again. See docs/models.md
-- New: data per save. `DCT.save_data()` gives a table the ModKit writes to `DCTMods/<mod>/saves/<slot>.json` each
+- New: data per save. `DCT.save_data()` gives a table the ModKit writes to `DCTMods/_saves/<mod>/<slot>.json` each
   time the game saves and reads when that save loads; `DCT.save_slot()`, events `save_loaded` and `game_saved`. See
   "Data per save" in the README
 - New: `DCT.mark(name)` and `DCT.has_mark(name)`: a yes/no mark in the save file itself that the game also sends to
