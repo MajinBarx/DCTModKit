@@ -1,0 +1,227 @@
+-- Helpers around playing: what the player aims at, vetoes on building, money and the company level.
+-- Ideas from community mods: MultiMove by Oxren (aiming), BuildLimit by CosCosCos and Second Floor by TheBeepBoop
+-- (the CanPlace veto), TheOffice by p0st21 and the DCT helpers by TheBeepBoop (money). The code is the ModKit's own.
+local util = require("dctmk.util")
+local ue = require("dctmk.ue")
+local events = require("dctmk.events")
+
+local play = {}
+
+-- Aiming ---------------------------------------------------------------------------
+
+local KSL, KML = "/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.Default__KismetMathLibrary"
+local NONE = { R = 0, G = 0, B = 0, A = 0 }
+local VISIBILITY = 0
+
+local function unwrap(v)
+  local ok, inner = pcall(function() return v:get() end)
+  return (ok and inner ~= nil) and inner or v
+end
+
+local function placed_by_game(actor)
+  for _, manager in ipairs(ue.find_all_current("BaquBuildManager")) do
+    local ok, yes = pcall(function() return manager:IsRegistered(actor) end)
+    if ok and yes == true then return true end
+  end
+  return false
+end
+
+-- The thing the player built that `actor` belongs to: itself or a parent (attached to / owned by), nil if none.
+-- A part in a rack counts as the rack.
+function play.placed_owner(actor)
+  local current = actor
+  for _ = 1, 5 do
+    if not ue.valid(current) then return nil end
+    local ok, rack = pcall(function()
+      return current:IsA("/Script/AITycoon.DCTHardwareModule") and current:GetRack() or nil
+    end)
+    if ok and ue.valid(rack) then current = rack end
+    if placed_by_game(current) then return current end
+    local okp, parent = pcall(function() return current:GetAttachParentActor() end)
+    if not (okp and ue.valid(parent)) then
+      okp, parent = pcall(function() return current:GetOwner() end)
+    end
+    current = okp and parent or nil
+  end
+  return nil
+end
+
+local function reach()
+  local s = ue.cdo("DCTBuildActionSettings")
+  local ok, r = pcall(function() return s.LookReach end)
+  return (ok and type(r) == "number" and r > 0) and r or 500
+end
+
+-- DCT.aim{ reach = cm, through = true } -> actor, { location, distance, component, placed }
+-- actor: what the player looks at, or with `through` the first built thing behind walls and other objects.
+-- placed: the built thing it belongs to (or nil). Only on this PC, for the local player.
+function play.aim(opts)
+  opts = opts or {}
+  local pc = ue.local_player()
+  if not ue.valid(pc) then return nil end
+  local pawn = pc.Pawn
+  if not ue.valid(pawn) then return nil end
+  local ksl, kml = ue.find_object(KSL), ue.find_object(KML)
+  if not ksl or not kml then return nil end
+  local cam = pc.PlayerCameraManager
+  local from, rot = cam:GetCameraLocation(), cam:GetCameraRotation()
+  local dir = kml:GetForwardVector(rot)
+  local length = tonumber(opts.reach) or (opts.through and 3000 or reach())
+  local to = { X = from.X + dir.X * length, Y = from.Y + dir.Y * length, Z = from.Z + dir.Z * length }
+  local ignore = { pawn }
+  for _ = 1, (opts.through and 12 or 1) do
+    local hit = {}
+    if not ksl:LineTraceSingle(pawn, { X = from.X, Y = from.Y, Z = from.Z }, to, VISIBILITY, false, ignore, 0, hit, true, NONE, NONE, 0) then
+      return nil
+    end
+    local thing = unwrap(hit.HitObjectHandle and hit.HitObjectHandle.ReferenceObject and hit.HitObjectHandle.ReferenceObject:Get())
+    local component = unwrap(hit.Component)
+    if ue.valid(thing) and thing:IsA("/Script/Engine.ActorComponent") then component, thing = thing, thing:GetOwner() end
+    if not ue.valid(thing) and ue.valid(component) then thing = component:GetOwner() end
+    if not ue.valid(thing) then return nil end
+    local placed = play.placed_owner(thing)
+    if not opts.through or placed then
+      local l = hit.Location or hit.ImpactPoint
+      return opts.through and placed or thing, {
+        location = l and { X = l.X, Y = l.Y, Z = l.Z },
+        distance = hit.Distance,
+        component = ue.valid(component) and component or nil,
+        placed = placed,
+      }
+    end
+    ignore[#ignore + 1] = thing
+  end
+  return nil
+end
+
+-- Vetoes on building ------------------------------------------------------------------
+-- The game asks BaquBuildRules:CanPlace before every placement, and every frame while the player holds a preview.
+-- One hook for all mods; the first veto wins.
+
+local vetoes = {}            -- { mod, fn, errors }
+local hooked, shape, broken = false, nil, false
+local MAX_ERRORS = 20
+
+local function is_check(x)
+  local ok, b = pcall(function() return x.bAllowed end)
+  return ok and type(b) == "boolean"
+end
+
+local function is_request(x)
+  local ok, n = pcall(function() return x.Transform.Translation.X end)
+  return ok and type(n) == "number"
+end
+
+-- Which parameter is the answer and which the request: found once, from what they hold.
+local function find_shape(args, n)
+  local check, request
+  for i = 1, n do
+    local x = unwrap(args[i])
+    if x ~= nil then
+      if not check and is_check(x) then check = i elseif not request and is_request(x) then request = i end
+    end
+  end
+  return check and request and { check = check, request = request } or nil
+end
+
+local function after_can_place(_, ...)
+  if broken or #vetoes == 0 then return end
+  local n, args = select("#", ...), { ... }
+  if not shape or n < math.max(shape.check, shape.request) then
+    shape = find_shape(args, n)
+    if not shape then
+      broken = true
+      util.err("building vetoes are off: the parameters of CanPlace were not recognised (%d values)", n)
+      return
+    end
+  end
+  local check, request = unwrap(args[shape.check]), unwrap(args[shape.request])
+  if check.bAllowed ~= true then return end            -- the game already says no
+  for _, v in ipairs(vetoes) do
+    if v.errors < MAX_ERRORS then
+      local ok, reason = pcall(v.fn, request)
+      if not ok then
+        v.errors = v.errors + 1
+        util.err("[%s] building veto: %s%s", v.mod, tostring(reason), v.errors >= MAX_ERRORS and " (switched off)" or "")
+      elseif reason then
+        check.bAllowed = false
+        pcall(function() check.Reason = FText(tostring(reason)) end)
+        return
+      end
+    end
+  end
+end
+
+-- fn(request) -> nil to allow, or the text the player sees. request: Definition, Transform, Builder (the player
+-- controller), MoveTarget (set when the player moves a built thing). Runs very often: keep it quick.
+function play.on_can_place(mod_id, fn)
+  if type(fn) ~= "function" then error("DCT.on_can_place needs a function", 2) end
+  vetoes[#vetoes + 1] = { mod = mod_id, fn = fn, errors = 0 }
+  if hooked then return end
+  hooked = true
+  local ok, e = pcall(ue.register_hook, "/Script/BaquBuild.BaquBuildRules:CanPlace", function() end, after_can_place)
+  if not ok then util.err("building vetoes: could not hook CanPlace: %s", tostring(e)) end
+end
+
+-- Money -----------------------------------------------------------------------------
+
+play.CATEGORIES = {
+  products = 0, investor_bonus = 1, sales = 2, power = 3, cooling = 4, hardware = 5, construction = 6, location = 7,
+  other = 8, platform = 9, marketing = 10, supplies = 11, staff = 12, mining = 13, cloud = 14,
+}
+
+local function state() return ue.find_current("DCTGameState") end
+
+local function category(name)
+  local c = play.CATEGORIES[name or "other"]
+  if not c then error("unknown money category: " .. tostring(name), 3) end
+  return c
+end
+
+-- The company's money, nil without a save.
+function play.money()
+  local gs = state()
+  if not gs then return nil end
+  local ok, m = pcall(function() return gs.CompanyMoney end)
+  return ok and math.tointeger(m) or nil
+end
+
+-- Adds money (the host only: false for a guest). Shows up in the finance overview under `category`.
+function play.add_money(amount, cat)
+  amount = math.tointeger(amount) or error("DCT.add_money: whole number expected", 2)
+  local c = category(cat)
+  local gs = state()
+  if not gs or not ue.has_authority() then return false end
+  gs:AddMoney(amount, c)
+  return true
+end
+
+-- Spends money if the company can afford it: true when paid. The host only.
+function play.spend_money(amount, cat)
+  amount = math.tointeger(amount) or error("DCT.spend_money: whole number expected", 2)
+  local c = category(cat)
+  local gs = state()
+  if not gs or not ue.has_authority() then return false end
+  return gs:TrySpendMoney(amount, c) == true
+end
+
+-- Company level ---------------------------------------------------------------------
+-- "level_up"(new_level, old_level) when the company level rises. Not when a save loads.
+
+local last_level, watching = nil, false
+function play.reset_level() last_level = nil end
+function play.watch_level()
+  local level = ue.company_level()
+  if not level then return end
+  if last_level and level > last_level then events.emit("level_up", level, last_level) end
+  last_level = level
+end
+
+-- Started by the first mod that listens to "level_up": the level is read once a second.
+function play.start_level_watch()
+  if watching then return end
+  watching = true
+  ue.loop(1000, function() util.try("company level", play.watch_level) end)
+end
+
+return play

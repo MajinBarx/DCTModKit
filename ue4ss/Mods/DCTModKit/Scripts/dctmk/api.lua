@@ -17,6 +17,7 @@ local native_hooks = require("dctmk.native_hooks")
 local keys = require("dctmk.keys")
 local toast = require("dctmk.toast")
 local patches = require("dctmk.patches")
+local play = require("dctmk.play")
 
 local api = { VERSION = "0.7.1" }
 
@@ -35,6 +36,7 @@ function api.create(mod, kit)
   function DCT.on(name, fn)
     events.on(id, name, fn)
     if name == "delivery_ordered" or name == "delivery_arrived" then deliveries.start() end
+    if name == "level_up" then play.start_level_watch() end
   end
   function DCT.emit(name, ...) return events.emit(name, ...) end
 
@@ -116,6 +118,13 @@ function api.create(mod, kit)
   DCT.level = ue.company_level       -- company level, nil without a save
   DCT.toast = toast.show             -- DCT.toast("Saved", "success"): a message in the game's corner, this PC only
   DCT.language = toast.language      -- "en", "de", ...: the language the game shows
+  DCT.aim = play.aim                 -- actor, info = DCT.aim{ reach = 500, through = false }
+  DCT.placed_owner = play.placed_owner -- the built thing an actor belongs to
+  DCT.money = play.money
+  DCT.add_money = play.add_money     -- DCT.add_money(5000, "other"): host only
+  DCT.spend_money = play.spend_money -- true when paid; host only
+  -- DCT.on_can_place(function(request) if ... then return "Not here" end end): a veto on building
+  function DCT.on_can_place(fn) play.on_can_place(id, fn) end
   DCT.deliveries = deliveries.list  -- supply orders on their way, nil without a game
   DCT.buildable = buildables.definition -- build definition of a new buildable from buildables/*.json
   DCT.placed = buildables.placed         -- placed objects of a new buildable in the current world

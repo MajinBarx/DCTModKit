@@ -12,6 +12,7 @@ local deliveries = require("dctmk.deliveries")
 local dlls = require("dctmk.dlls")
 local ui = require("dctmk.ui")
 local api = require("dctmk.api")
+local play = require("dctmk.play")
 
 local kit = {
   mods = {},          -- in load order
@@ -389,6 +390,7 @@ function kit.wire_game()
   ue.on_map_loaded(function(world)
     deliveries.reset()
     ui.reset()
+    play.reset_level()
     ue.in_game_thread(function()
       kit.reapply("map loaded")
       emit_map_loaded(world)

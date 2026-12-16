@@ -247,6 +247,11 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.level()` | The company level (the same for all players of a co-op game), `nil` without a save |
 | `DCT.toast(text, kind)` | A message in the game's notification corner, on this PC only. `kind`: `info` (default), `success`, `warning`, `error`. All mods share one queue, 0.7 s apart, because the game merges messages of the same moment |
 | `DCT.language()` | The language the game shows, as two letters: `"en"`, `"de"`, ... (`"en"` if it can't be read) |
+| `DCT.aim(opts)` | What the player looks at: `actor, info`. `info` has `location`, `distance`, `component` and `placed` (the built thing it belongs to, a part counts as its rack). `opts.reach` in cm (default: the game's reach); `opts.through = true`: the first built thing behind walls and other objects |
+| `DCT.placed_owner(actor)` | The built thing an actor belongs to, or `nil` |
+| `DCT.on_can_place(fn)` | A veto on building: `fn(request)` returns `nil` to allow, or the text the player sees. `request` has `Definition`, `Transform`, `Builder` and `MoveTarget` (set while moving). It runs every frame while the player holds a preview: keep it quick. The first veto wins |
+| `DCT.money()` | The company's money, `nil` without a save |
+| `DCT.add_money(amount, category)`, `DCT.spend_money(amount, category)` | Host only (`false` for a guest). `spend_money` pays only what the company can afford and returns `true` when paid. `category` as in the finance overview: `other` (default), `sales`, `construction`, `hardware`, `power`, `cooling`, `staff`, ... |
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.untweak()` | Takes back all tweaks of this mod, from Lua and from `tweaks/*.json`, so the game's values return. Returns how many |
 | `DCT.reapply()` | Applies all tweaks again, starting from the game's values |
@@ -323,7 +328,7 @@ top level is merged: a table in `config.json` replaces the whole default table. 
 folders that start with a dot, so an empty folder that only holds `.gitkeep` is not in the ZIP.
 
 **Events:** `mods_loaded`, `map_loaded(world)`, `game_ready(game_state)`, `tweaks_applied(n)`, `ports_restored(obj, id, at_load)`,
-`data_reloaded`, `spawn:<Class>(obj)`, `delivery_ordered(delivery)`, `delivery_arrived(delivery)`.
+`data_reloaded`, `level_up(new_level, old_level)` (not when a save loads), `spawn:<Class>(obj)`, `delivery_ordered(delivery)`, `delivery_arrived(delivery)`.
 
 **Deliveries** (ModKit 0.4.0 or newer, so set `"min_modkit": "0.4.0"`):
 

@@ -14,6 +14,12 @@
 - New: `DCT.ui.menu` options `close_button = false` and `over_game_ui = true` (opens while the game shows its mouse
   cursor, e.g. in the main menu)
 - Fixed: a widget of `DCT.ui` could not be created when another widget of the same name existed; names are now checked
+- New: `DCT.aim()` (what the player looks at, also through walls) and `DCT.placed_owner(actor)`. Idea from
+  MultiMove by Oxren
+- New: `DCT.on_can_place(fn)`, a veto on building with a reason the player sees. All mods share one hook. Idea from
+  BuildLimit by CosCosCos and Second Floor by TheBeepBoop
+- New: `DCT.money()`, `DCT.add_money()` and `DCT.spend_money()`, and the event `level_up`. Ideas from TheOffice by
+  p0st21, BuildLimit and the helpers of TheBeepBoop
 - New: a "Pitfalls" section in the README with things seen in the game, several of them from 3vilGn0m3 and Shinobi
 
 ## v0.7.1 – 2026-12-16
