@@ -15,6 +15,8 @@
 - New: data per save. `DCT.save_data()` gives a table the ModKit writes to `DCTMods/<mod>/saves/<slot>.json` each
   time the game saves and reads when that save loads; `DCT.save_slot()`, events `save_loaded` and `game_saved`. See
   "Data per save" in the README
+- New: `DCT.mark(name)` and `DCT.has_mark(name)`: a yes/no mark in the save file itself that the game also sends to
+  co-op players. Idea from the mod Outdoor Area
 - Fixed: comparing objects never calls a method on an empty object reference (that crashes the game)
 - Thanks to Shinobi: all six come from his Fiber Cabinet mod (GlasfaserSchrank, MIT)
 

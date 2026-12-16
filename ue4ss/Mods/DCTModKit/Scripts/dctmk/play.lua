@@ -279,6 +279,48 @@ function play.paid(actor)
   return nil
 end
 
+-- Marks in the save ---------------------------------------------------------------------
+-- A mark is a name in the game's own list of XP marks (Progression.XPMarks). The game keeps it in the save file and
+-- copies the list to every co-op player, so a mark fits yes/no states such as "bought". It can't be taken back.
+-- Idea and measurements from the mod Outdoor Area (DCT-OutdoorArea): unknown names stay in the list after loading.
+
+local function marks()
+  local gs = state()
+  if not gs then return nil end
+  local ok, list = pcall(function() return gs:GetProgression().XPMarks end)
+  return ok and list or nil
+end
+
+local function check_name(name)
+  if type(name) ~= "string" or not name:match("^[%w_]+$") or #name > 60 then
+    error("a mark is a name of letters, digits and _ (at most 60)", 3)
+  end
+end
+
+function play.has_mark(mod_id, name)
+  check_name(name)
+  local list = marks()
+  if not list then return false end
+  local want, found = "Mod_" .. mod_id .. "_" .. name, false
+  pcall(function()
+    list:ForEach(function(_, e)
+      if not found and e:get():ToString() == want then found = true end
+    end)
+  end)
+  return found
+end
+
+-- Sets the mark; true when it is there. Host only: a guest gets false, the host's marks reach it by themselves.
+function play.mark(mod_id, name)
+  check_name(name)
+  if play.has_mark(mod_id, name) then return true end
+  if not ue.has_authority() then return false end
+  local list = marks()
+  if not list then return false end
+  local ok = pcall(function() list[list:GetArrayNum() + 1] = FName("Mod_" .. mod_id .. "_" .. name) end)
+  return ok and play.has_mark(mod_id, name)
+end
+
 -- Company level ---------------------------------------------------------------------
 -- "level_up"(new_level, old_level) when the company level rises. Not when a save loads.
 

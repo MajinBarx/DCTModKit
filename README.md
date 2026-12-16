@@ -399,6 +399,17 @@ end)
 - A new game has no slot until its first save. Its data stays in memory until then.
 - Only the host writes. Guests get `nil` for the slot.
 
+**Marks** are for yes/no states such as "bought" or "unlocked", and they also work in co-op:
+
+```lua
+if not DCT.has_mark("yard_bought") and DCT.spend_money(45000000, "location") then DCT.mark("yard_bought") end
+```
+
+- `DCT.mark(name)` puts `Mod_<mod id>_<name>` into the game's own list of XP marks; `true` when it is there. Host only.
+  `DCT.has_mark(name)` works for everybody. Names: letters, digits and `_`.
+- The mark is in the save file itself (it moves and is backed up with it), and the game sends the list to every co-op
+  player. It can't be taken back. Idea from the mod Outdoor Area; The Office uses the same list.
+
 How it works: the game does not tell which save is in play. It reads every save it loads, writes or lists into an
 object with its slot, name, level and money; the ModKit compares those with the running game (a save: level equal,
 money within 0.2 %; a load: the newest fitting one of the last 3 minutes). The game's own backups (`Backup_...`) are
