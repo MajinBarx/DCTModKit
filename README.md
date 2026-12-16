@@ -197,6 +197,7 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 | `model` | Optional own 3D model, an `.obj` file in the mod folder. See [Own 3D models](docs/models.md) |
 | `max_cable_m` | Optional longest cable into this object in metres (1 to 1000). See [Longer cables](#longer-cables-experimental) |
 | `outputs` | Optional number of cable outputs (1 to 128) for a base with outputs, e.g. a switch. See [Extra cable outputs](#extra-cable-outputs) |
+| `set` | Optional values of the placed objects, e.g. `{ "CapacityKW": 400 }` for a transformer that carries 400 kW. Numbers, `true`/`false` or texts; paths like `"Runtime.Something"` work too. The ModKit checks them once a second and sets them again whenever the game puts its own value back, e.g. after loading a save. Needs `"min_modkit": "0.8.1"` |
 
 - The buildable shows up in the build menu right after its base.
 - Placed objects get the new name. `DCT.placed(id)` returns them, and `DCT.buildable(id)` returns the build definition.

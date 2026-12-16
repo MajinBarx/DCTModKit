@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New: `"set"` in `buildables/*.json` gives the placed objects of a new buildable their own values, e.g. a copy of
+  the large transformer with `"set": { "CapacityKW": 400 }`. Asked for by Oxren (Better Transformers)
+
 ## v0.8.0 – 2026-12-16
 
 - New: `DCT.valid(obj)`, true if an object exists and is not destroyed, and `DCT.level()`, the company level. Thanks
