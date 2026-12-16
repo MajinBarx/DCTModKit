@@ -500,6 +500,8 @@ local function give_values(actor, e)
       if s.error then util.err("[%s] buildable '%s': %s not set: %s", e.mod, e.id, s.path, s.error) end
     end
   end
+  -- Machines draw their screen again only when their state changes: without power, a new capacity would not show.
+  if changed then pcall(function() actor:OnRep_Runtime() end) end
   return changed
 end
 
