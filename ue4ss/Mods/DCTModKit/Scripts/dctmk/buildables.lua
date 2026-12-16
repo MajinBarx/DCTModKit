@@ -146,6 +146,30 @@ local function parse(mod, b, mod_dir)
     end
     local ok, model = pcall(mesh.load_file, util.join(mod_dir, f), { up = m.up, scale = m.scale, flip = m.flip == true })
     if not ok then error("'model' " .. f .. ": " .. tostring(model), 0) end
+    if m.follow ~= nil then
+      if type(m.follow) ~= "table" or next(m.follow) == nil or #m.follow > 0 then
+        error("'model' follow must be an object like { \"service_door\": \"SvcHatch\" }", 0)
+      end
+      local known = {}
+      for _, g in ipairs(model.groups) do known[g] = true end
+      e.model_follow = {}
+      for g, p in pairs(m.follow) do
+        if not known[g] then error("'model' follow: the model has no group '" .. tostring(g) .. "' (o or g lines)", 0) end
+        if type(p) ~= "string" or not p:match("^[%a_][%w_]*$") then
+          error("'model' follow " .. g .. " must be the name of a part, e.g. \"SvcHatch\"", 0)
+        end
+        e.model_follow[g] = p
+      end
+    end
+    if m.invisible ~= nil then
+      if type(m.invisible) ~= "table" or (next(m.invisible) ~= nil and #m.invisible == 0) then
+        error("'model' invisible must be a list of part names", 0)
+      end
+      for _, p in ipairs(m.invisible) do
+        if type(p) ~= "string" or not p:match("^[%a_][%w_]*$") then error("'model' invisible: '" .. tostring(p) .. "' is not a part name", 0) end
+      end
+      e.model_invisible = m.invisible
+    end
     e.model, e.model_keep = model, keep
   end
   -- The space the game keeps free for the object when building: from the model, or given in cm.
@@ -677,16 +701,22 @@ function buildables.fix_names()
     end
     if e.outputs and give_outputs(actor, e, false) then fixed = fixed + 1 end
     if e.set and give_values(actor, e) then fixed = fixed + 1 end
+    -- Parts first: a group that follows a part is fastened where the part is now.
+    if e.model and e.model_move and move_parts(actor, e) then fixed = fixed + 1 end
     if e.model and not mesh.look_of(actor) then
-      local mok, err = pcall(mesh.apply, actor, e.model, { keep = e.model_keep })
+      local mok, err = pcall(mesh.apply, actor, e.model,
+        { keep = e.model_keep, follow = e.model_follow, invisible = e.model_invisible })
       if mok then
         fixed = fixed + 1
+        if err and err.missing and #err.missing > 0 and not e.missing_logged then
+          e.missing_logged = true
+          util.err("[%s] buildable '%s': model parts not found: %s", e.mod, e.id, table.concat(err.missing, ", "))
+        end
       else
         e.model, e.model_error = nil, tostring(err)
         util.err("[%s] buildable '%s': model not shown: %s", e.mod, e.id, e.model_error)
       end
     end
-    if e.model and e.model_move and move_parts(actor, e) then fixed = fixed + 1 end
   end)
   return fixed
 end

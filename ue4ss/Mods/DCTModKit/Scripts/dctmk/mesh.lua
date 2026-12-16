@@ -295,8 +295,9 @@ local HIDE = { "/Script/Engine.StaticMeshComponent", "/Script/UMG.WidgetComponen
 -- Hides the actor's own visible parts, except those in keep. The game can add parts later
 -- (the build ghost does when it switches buildables), so this can be called again.
 function Look:hide_originals()
-  local keep, seen = {}, {}
+  local keep, keep_name, seen = {}, {}, {}
   for _, name in ipairs(self.keep) do
+    keep_name[name] = true
     local ok, c = pcall(function() return self.actor[name] end)
     if ok and ue.is_valid(c) then keep[ue.full_name(c)] = true end
   end
@@ -305,8 +306,10 @@ function Look:hide_originals()
   for _, class in ipairs(HIDE) do
     for _, c in ipairs(comps(self.actor, class)) do
       local name = ue.full_name(c)
-      -- Cable ports stay: the cable tool only finds visible ports.
-      if not keep[name] and not name:match("^DCTCablePortComponent ") then
+      -- Cable ports stay: the cable tool only finds visible ports. Repair parts stay too: the player can
+      -- only open a service hatch that is visible (the game shows and hides them itself).
+      if not keep[name] and not keep_name[ue.short_name(c)] and not name:match("^DCTCablePortComponent ")
+        and not name:match("^DCTServicePartComponent ") then
         local ok, vis = pcall(function() return c:IsVisible() end)
         if ok and vis then
           c:SetVisibility(false, false)
@@ -323,6 +326,16 @@ end
 -- Puts the actor's own meshes back and removes the model.
 function Look:remove()
   if ue.is_valid(self.component) then pcall(function() self.component:K2_DestroyComponent(self.component) end) end
+  for _, c in ipairs(self.followers or {}) do
+    if ue.is_valid(c) then pcall(function() c:K2_DestroyComponent(c) end) end
+  end
+  for _, c in ipairs(self.unseen or {}) do
+    if ue.is_valid(c) then
+      pcall(function() c:SetRenderInMainPass(true) end)
+      pcall(function() c:SetCastShadow(true) end)
+    end
+  end
+  self.followers, self.unseen = {}, {}
   for _, c in ipairs(self.hidden) do
     if ue.is_valid(c) then
       pcall(function() c:SetHiddenInGame(false, false) end)
@@ -351,6 +364,10 @@ end
 -- opts.keep: names of the actor's mesh components that stay visible, e.g. { "StatusLed" }.
 -- opts.material: a material for the whole model instead of the actor's own one.
 -- opts.plain: use opts.material as it is, without the colours of the file (for the build ghost).
+-- opts.follow: { group = "PartName" }: these groups of the model move with that part of the actor, e.g. a door
+--   with the service hatch "SvcHatch"; the part is no longer drawn but the player can still use it.
+-- opts.invisible: names of parts that are no longer drawn but stay usable (the model draws them).
+-- look.missing lists parts that were not found (their groups stay on the model).
 function mesh.apply(actor, model, opts)
   opts = opts or {}
   if not ue.is_valid(actor) then error("not a valid object", 2) end
@@ -366,47 +383,99 @@ function mesh.apply(actor, model, opts)
   local material = opts.material or base_material(actor, meshes)
   local glow = glow_material(actor) or material
 
-  -- Not manual: the engine attaches it to the root with this relative transform.
-  local comp = actor:AddComponentByClass(class, false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 },
-    Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }, false)
-  if not ue.is_valid(comp) then error("can't add a mesh to " .. ue.full_name(actor), 0) end
-  comp:SetCollisionEnabled(0)
-
-  -- UE 5: index, vertices, triangles, normals, UV0..UV3, colours, tangents, collision, sRGB.
-  local function sections()
-    for i, s in ipairs(model.sections) do
-      comp:CreateMeshSection_LinearColor(i - 1, s.vertices, s.triangles, s.normals, s.uvs, {}, {}, {}, s.colors, {}, false, false)
+  -- Parts of the actor by name, for follow and invisible.
+  local by_name
+  local function part(name)
+    if not by_name then
+      by_name = {}
+      for _, c in ipairs(comps(actor, "/Script/Engine.SceneComponent")) do by_name[ue.short_name(c)] = by_name[ue.short_name(c)] or c end
     end
+    return by_name[name]
   end
-  local ok, err = pcall(sections)
-  if not ok then
-    pcall(function() comp:K2_DestroyComponent(comp) end)
-    error(err, 0)
+
+  -- follow: groups of the model that move with a part of the actor, e.g. a door with the service hatch.
+  local groups_of = { [false] = {} }   -- part (or false for the model itself) -> sections
+  local order, missing = { false }, {}
+  for _, s in ipairs(model.sections) do
+    local name = opts.follow and opts.follow[s.group]
+    local p = name and part(name)
+    if name and not p then missing[name] = true end
+    local k = p or false
+    if not groups_of[k] then groups_of[k] = {}; order[#order + 1] = k end
+    table.insert(groups_of[k], s)
   end
-  for i, s in ipairs(model.sections) do
-    local m = s.glow and glow or material
-    if opts.plain and opts.material then
-      comp:SetMaterial(i - 1, opts.material)
-    elseif m then
-      -- Each material of the file gets the actor's material with its own colour.
-      local c = model.colors[s.material]
-      if c and s.glow then
-        glow_section(comp, i - 1, m, c)
-      elseif c then
-        local mid = section_mid(comp, i - 1, m)
-        if mid then
-          pcall(function() mid:SetVectorParameterValue(FName("Color"), { R = c[1], G = c[2], B = c[3], A = 1 }) end)
+
+  local function build(list)
+    -- Not manual: the engine attaches it to the root with this relative transform.
+    local comp = actor:AddComponentByClass(class, false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 },
+      Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }, false)
+    if not ue.is_valid(comp) then error("can't add a mesh to " .. ue.full_name(actor), 0) end
+    comp:SetCollisionEnabled(0)
+
+    -- UE 5: index, vertices, triangles, normals, UV0..UV3, colours, tangents, collision, sRGB.
+    local function sections()
+      for i, s in ipairs(list) do
+        comp:CreateMeshSection_LinearColor(i - 1, s.vertices, s.triangles, s.normals, s.uvs, {}, {}, {}, s.colors, {}, false, false)
+      end
+    end
+    local ok, err = pcall(sections)
+    if not ok then
+      pcall(function() comp:K2_DestroyComponent(comp) end)
+      error(err, 0)
+    end
+    for i, s in ipairs(list) do
+      local m = s.glow and glow or material
+      if opts.plain and opts.material then
+        comp:SetMaterial(i - 1, opts.material)
+      elseif m then
+        -- Each material of the file gets the actor's material with its own colour.
+        local c = model.colors[s.material]
+        if c and s.glow then
+          glow_section(comp, i - 1, m, c)
+        elseif c then
+          local mid = section_mid(comp, i - 1, m)
+          if mid then
+            pcall(function() mid:SetVectorParameterValue(FName("Color"), { R = c[1], G = c[2], B = c[3], A = 1 }) end)
+          end
+        elseif not is_mid(m) then
+          comp:SetMaterial(i - 1, m)
+        else
+          section_mid(comp, i - 1, m)
         end
-      elseif not is_mid(m) then
-        comp:SetMaterial(i - 1, m)
+      end
+    end
+    return comp
+  end
+
+  local comp = build(groups_of[false])
+  local look = setmetatable({ actor = actor, model = model, component = comp, hidden = {}, keep = opts.keep or {},
+    actor_key = key_of(actor), followers = {}, unseen = {}, missing = {} }, Look)
+  for name in pairs(missing) do look.missing[#look.missing + 1] = name end
+  table.sort(look.missing)
+
+  -- A part the player still uses, but that the model draws itself: not drawn, still there to aim at.
+  local function unseen(p)
+    pcall(function() p:SetRenderInMainPass(false) end)
+    pcall(function() p:SetCastShadow(false) end)
+    look.unseen[#look.unseen + 1] = p
+  end
+  for _, p in ipairs(order) do
+    if p then
+      local ok, f = pcall(build, groups_of[p])
+      if ok then
+        -- Keeps its place in the world (the actor's), so from now on it moves with the part.
+        pcall(function() f:K2_AttachToComponent(p, FName("None"), 1, 1, 1, false) end)
+        look.followers[#look.followers + 1] = f
+        unseen(p)
       else
-        section_mid(comp, i - 1, m)
+        look.missing[#look.missing + 1] = tostring(f)
       end
     end
   end
-
-  local look = setmetatable({ actor = actor, model = model, component = comp, hidden = {}, keep = opts.keep or {},
-    actor_key = key_of(actor) }, Look)
+  for _, name in ipairs(opts.invisible or {}) do
+    local p = part(name)
+    if p then unseen(p) else look.missing[#look.missing + 1] = name end
+  end
   look:hide_originals()
   if look.actor_key then mesh.looks[look.actor_key] = look end
   return look

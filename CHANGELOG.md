@@ -8,6 +8,9 @@
   transformer onto the front panel of a bigger model: `"move": { "Screen": { "by": [18, 0, 0] } }`. See docs/models.md
 - New: `"footprint"` in `buildables/*.json`: `"model"` makes building keep the space of the model free, or give a
   size in cm. Tested with Oxren's NOX transformer model, which is bigger than the base
+- New: `"follow"` and `"invisible"` in a buildable's model: a group of the model moves with a part of the object,
+  e.g. a model's service door opens with the service hatch; the hatch is no longer drawn but still works
+- Fixed: models hid the repair parts (service hatch, start button), so devices with a model could not be repaired
 - Fixed: a machine screen now shows a value set by `"set"` at once, not only when the machine's state changes
 
 ## v0.8.0 – 2026-12-16

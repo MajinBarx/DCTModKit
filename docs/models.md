@@ -47,6 +47,8 @@ MyMod/
 | `flip` | `true` if the model looks inside out |
 | `keep` | Names of the object's own parts that stay visible, e.g. `["StatusLed", "Screen"]` |
 | `move` | Moves the object's own parts so they fit the model. Needs `"min_modkit": "0.8.1"`, see below |
+| `follow` | Groups of the model that move with a part of the object, e.g. `{ "service_door": "SvcHatch" }`. Needs `"min_modkit": "0.8.1"`, see below |
+| `invisible` | Parts of the object that are no longer drawn but still work, e.g. `["SvcBay"]` when the model draws its own. Needs `"min_modkit": "0.8.1"` |
 
 Placed objects and the ghost while placing show the model. The object's own meshes, its screen and its texts are hidden,
 except those in `keep`. Cable sockets always stay visible, so cables can be plugged in; place the model so that they
@@ -76,6 +78,27 @@ The names are the names of the parts (components) of the object; `inspect_object
 Ctrl+F8 dump shows them. `ServiceKit` holds the repair parts of power devices, so it moves them all at once.
 A moved part stays visible, as if it were in `keep`. The ModKit puts the parts back in place once a second, so also
 after loading a save. Cable sockets cannot be moved yet.
+
+### Doors that open: repair parts
+
+Power devices are repaired through their own parts: the service hatch `SvcHatch`, the frame `SvcBay`, the breaker,
+the fuses, the start button `SvcStartButton` and its lamp, all held by `ServiceKit`. The game shows and hides them,
+and the player can only use the ones that are drawn where they can be aimed at, so a model never hides them.
+
+To make a door of the model open with the hatch, give the door its own group in the OBJ file (`o service_door`) and
+let it follow the hatch. The hatch turns on its hinge (by 110 degrees on the large transformer), so put the
+`ServiceKit` where the hatch's hinge lies on the door's hinges:
+
+```json
+"model": { "file": "models/NOX400.obj",
+  "move": { "ServiceKit": { "at": [10.5, 63, 40] } },
+  "follow": { "service_door": "SvcHatch" },
+  "invisible": ["SvcBay"] }
+```
+
+The group is fastened to the part where both are when the model is put on, so the hatch should be closed then; the
+part it follows is no longer drawn, but the player still opens it. `invisible` does the same for parts that the
+model draws itself. Parts that are not found are logged once, and their groups stay on the model.
 
 ## From Lua
 
