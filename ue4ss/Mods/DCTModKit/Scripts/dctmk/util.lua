@@ -59,8 +59,10 @@ end
 function util.write_file(path, content)
   local f, e = io.open(path, "wb")
   if not f then return false, e end
-  f:write(content)
-  f:close()
+  local ok, we = f:write(content)   -- a full disk: nil and why
+  local cok, ce = f:close()
+  if not ok then return false, we end
+  if not cok then return false, ce end
   return true
 end
 

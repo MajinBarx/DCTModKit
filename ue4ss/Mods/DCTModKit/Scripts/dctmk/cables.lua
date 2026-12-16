@@ -231,7 +231,8 @@ end
 
 -- The look of the cable that ends at a device (its InputRoute): colour of the tube and the plugs, thickness.
 -- DCT.cables.look(device, { color = {1, 0.28, 0}, plug = {1, 0.6, 0.02}, radius = 0.4 }); nil puts the game's look back.
--- The game draws the cable anew when it is plugged or a save loads, so the ModKit paints it again once a second.
+-- The game draws the cable anew when it is plugged, so the ModKit paints it again once a second. Loading a save makes new
+-- objects: the looks are dropped then, and a mod calls look again (e.g. in game_ready).
 -- radius (cm, the game's cables 0.9) takes effect when the game draws the cable anew. Idea from GlasfaserSchrank by
 -- shinobiofgloom (MIT).
 cables.looks = {}   -- full name of the device -> { device, opts, old = { tube, plug, radius } }
@@ -311,7 +312,8 @@ end
 function cables.keep_looks()
   local n = 0
   for key, l in pairs(cables.looks) do
-    if not ue.is_valid(l.device) then
+    -- ue.valid: a destroyed object stays "valid" for UE4SS for up to a minute
+    if not ue.valid(l.device) then
       cables.looks[key] = nil
     else
       local ok, c = pcall(paint, l)
@@ -320,6 +322,9 @@ function cables.keep_looks()
   end
   return n
 end
+
+-- A new world (a save loaded): the objects of the looks are gone.
+function cables.reset_looks() cables.looks = {} end
 
 function cables.look(device, opts)
   if not ue.is_valid(device) then error("DCT.cables.look: the device is not valid", 2) end
@@ -358,10 +363,13 @@ end
 -- the cable again. DCT.cables.refresh(device) makes it do that for every cable into and out of the device whose end is
 -- more than 15 cm from its socket, with the game's own functions (OnRep_Input, OnRep_Sources). Returns how many.
 -- Learned from GlasfaserSchrank by shinobiofgloom (MIT).
-local LINKS = {   -- class, source field, outlet field (0-based), route field, function that builds the cable again
-  { "DCTDistributor", "InputSource", "InputOutlet", "InputRoute", "OnRep_Input" },
-  { "DCTDistributor12", "InputSource", "InputOutlet", "InputRoute", "OnRep_Input" },
-  { "DCTServerRack", "DataSource", "DataOutlet", "DataRoute", "OnRep_Sources" },
+-- class, source field, outlet field (0-based), route field, function that builds the cable again, socket field
+local LINKS = {
+  { "DCTDistributor", "InputSource", "InputOutlet", "InputRoute", "OnRep_Input", "InputPort" },
+  { "DCTDistributor12", "InputSource", "InputOutlet", "InputRoute", "OnRep_Input", "InputPort" },
+  { "DCTServerRack", "DataSource", "DataOutlet", "DataRoute", "OnRep_Sources", "DataPort" },
+  { "DCTServerRack", "PowerSource", "PowerOutlet", "PowerRoute", "OnRep_Sources", "PowerPort" },
+  { "DCTServerRack", "CoolingSource", "CoolingOutlet", "CoolingRoute", "OnRep_Sources", "CoolingPort" },
 }
 local FAR = 15 * 15
 
@@ -397,20 +405,24 @@ end
 
 function cables.refresh(device)
   if not ue.is_valid(device) then error("DCT.cables.refresh: the device is not valid", 2) end
-  local n, seen = 0, {}
+  local n, seen, done = 0, {}, {}
+  -- once per object and function: OnRep_Sources lays all three cables of a rack
   local function rebuild(t, fn)
+    local ok, a = pcall(function() return t:GetAddress() end)
+    local key = (ok and a or tostring(t)) .. fn
+    if done[key] then return end
+    done[key] = true
     if pcall(function() t[fn](t) end) then n = n + 1 end
   end
-  -- the cable into the device: its end at the device's InputPort
+  -- the cables into the device: their ends at its input sockets (a rack: data, power and cooling)
   for _, link in ipairs(LINKS) do
     local ok, yes = pcall(function() return device:IsA("/Script/AITycoon." .. link[1]) end)
     if ok and yes then
       local route, socket, src
-      pcall(function() route, socket, src = device[link[4]], device.InputPort, device[link[2]] end)
+      pcall(function() route, socket, src = device[link[4]], device[link[6]], device[link[2]] end)
       if ue.is_valid(route) and ue.is_valid(src) and ue.is_valid(socket) and end_far(route, socket) then
         rebuild(device, link[5])
       end
-      break
     end
   end
   -- cables out of the device: their start at the device's output sockets (OutletPorts; a transformer has only its
@@ -425,7 +437,8 @@ function cables.refresh(device)
     for _, link in ipairs(LINKS) do
       for _, t in ipairs(ue.find_all_current(link[1])) do
         local aok, key = pcall(function() return t:GetAddress() end)
-        if aok and key and not seen[key] then
+        key = aok and key and (key .. link[2])   -- a rack: once for each of its three cables
+        if key and not seen[key] then
           seen[key] = true
           local src, o, route
           pcall(function() src, o, route = t[link[2]], t[link[3]], t[link[4]] end)

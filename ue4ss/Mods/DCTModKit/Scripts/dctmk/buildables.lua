@@ -609,7 +609,7 @@ local function find_part(actor, name)
     parts = {}; part_cache[key] = parts; part_count = part_count + 1
   end
   local p = parts[name]
-  if p and ue.is_valid(p.c) then return p end
+  if p and ue.valid(p.c) then return p end
   local cls = ue.find_object("/Script/Engine.SceneComponent")
   if not cls then return nil end
   local ok, list = pcall(function() return actor:K2_GetComponentsByClass(cls) end)
@@ -617,8 +617,10 @@ local function find_part(actor, name)
   for i = 1, #list do
     local c = list[i]
     if type(c) == "userdata" and c.get then c = c:get() end
-    local nok, n = pcall(function() return c:GetFName():ToString() end)
-    if nok and n == name and ue.is_valid(c) then
+    -- valid first: a method on an empty object reference crashes the game, pcall does not help
+    local nok, n = false, nil
+    if ue.is_valid(c) then nok, n = pcall(function() return c:GetFName():ToString() end) end
+    if nok and n == name then
       local l = c.RelativeLocation
       -- The original place stays from the first time: a part found again after a load starts there too.
       p = { c = c, orig = p and p.orig or { l.X, l.Y, l.Z } }
@@ -639,14 +641,16 @@ end
 -- Cables at moved sockets: the game builds them a moment after the object (and again while a save loads), so the
 -- ModKit checks a few times: after 1, 3, 8 and 20 seconds.
 local refreshing = {}   -- full name -> true while checks are planned
+local world_gen = 0     -- counts loaded worlds: checks planned in an older world stop without touching its objects
 local function plan_refresh(actor)
   local key = ue.full_name(actor)
   if refreshing[key] then return end
   refreshing[key] = true
   local cables = require("dctmk.cables")
-  local steps, i = { 1000, 2000, 5000, 12000 }, 0
+  local steps, i, gen = { 1000, 2000, 5000, 12000 }, 0, world_gen
   local function step()
     i = i + 1
+    if gen ~= world_gen then return end
     if not ue.valid(actor) then refreshing[key] = nil; return end
     local ok, n = pcall(cables.refresh, actor)
     if ok and n > 0 then util.log("cables at moved sockets laid again: %d (%s)", n, key) end
@@ -654,6 +658,12 @@ local function plan_refresh(actor)
     if steps[i + 1] then ue.delay(steps[i + 1], step) else refreshing[key] = nil end
   end
   ue.delay(steps[1], step)
+end
+-- A new world (a save loaded): parts and planned checks of the old objects are dropped. A full name can come again
+-- in the next world, for another object.
+function buildables.reset_world()
+  world_gen = world_gen + 1
+  part_cache, part_count, refreshing = {}, 0, {}
 end
 
 local function move_parts(actor, e)

@@ -58,13 +58,58 @@ local function dir_of(id)
 end
 local function file_of(id, slot) return util.join(dir_of(id), slot .. ".json") end
 
-local function read(id, slot)
-  local src = util.read_file(file_of(id, slot))
-  if not src then return {} end
+-- JSON keys are text: a key that was a whole number ({ [5] = true }, a list with gaps) comes back as one.
+local function number_keys(t)
+  local out = {}
+  for k, v in pairs(t) do
+    if type(v) == "table" then v = number_keys(v) end
+    local n = type(k) == "string" and k:match("^%-?%d+$") and math.tointeger(tonumber(k))
+    if n and tostring(n) == k then k = n end
+    out[k] = v
+  end
+  return out
+end
+
+local function decode(src)
   local ok, doc = pcall(json.decode, src)
-  if ok and type(doc) == "table" and type(doc.data) == "table" then return doc.data end
-  util.warn("[%s] data of save %s can't be read, starting empty", id, slot)
+  if ok and type(doc) == "table" and type(doc.data) == "table" then return number_keys(doc.data) end
+  return nil
+end
+
+local function read(id, slot)
+  local path = file_of(id, slot)
+  local src = util.read_file(path)
+  if not src then
+    -- the game stopped between the two renames of a write: the last good data is in the .bak
+    src = util.read_file(path .. ".bak")
+    if not src then return {} end
+    util.warn("[%s] data of save %s read from %s.bak", id, slot, slot)
+  end
+  local data = decode(src)
+  if data then return data end
+  -- Kept for the player, never written over: the next save starts a new file.
+  local broken = util.join(dir_of(id), slot .. ".broken-" .. os.date("%Y%m%d-%H%M%S") .. ".json")
+  local moved = os.rename(path, broken)
+  util.warn("[%s] data of save %s can't be read, starting empty%s", id, slot,
+    moved and (" (the file is kept as " .. broken .. ")") or "")
   return {}
+end
+
+-- Writes a whole new file next to the old one and swaps them: a crash or a full disk while writing never leaves a
+-- half file. The previous file stays as <slot>.json.bak.
+local function write_safe(path, text)
+  local tmp, bak = path .. ".tmp", path .. ".bak"
+  local ok, e = util.write_file(tmp, text)
+  if not ok then os.remove(tmp); return false, e end
+  if util.read_file(tmp) ~= text then os.remove(tmp); return false, "the written file reads back different" end
+  if util.exists(path) then
+    os.remove(bak)
+    local rok, re = os.rename(path, bak)
+    if not rok then os.remove(tmp); return false, re end
+  end
+  local rok, re = os.rename(tmp, path)
+  if not rok then os.rename(bak, path); return false, re end
+  return true
 end
 
 -- Writes every mod's data to the current slot. Only the host saves.
@@ -81,7 +126,7 @@ function saves.write_all(why)
       if not ok then
         util.err("[%s] data of save %s not written: %s", id, saves.slot, tostring(text))
       else
-        local w, e = util.write_file(file_of(id, saves.slot), text)
+        local w, e = write_safe(file_of(id, saves.slot), text)
         if w then n = n + 1 else util.err("[%s] can't write %s: %s", id, file_of(id, saves.slot), tostring(e)) end
       end
     end
@@ -97,12 +142,14 @@ local function set_slot(slot, name, why)
 end
 
 -- One save object: a save of the running game, or one to remember for game_ready.
-function saves.note(slot, name, level, money)
+-- listing: the menu read several saves at once (a list of saves, not a save just written).
+function saves.note(slot, name, level, money, listing)
   if not valid_slot(slot) then return end
   local now = live()
   table.insert(saves.seen, { slot = slot, name = name, level = level, money = money, t = os.time() })
   while #saves.seen > 30 do table.remove(saves.seen, 1) end
-  if now and saves.world == now.gs and level == now.level and close(money, now.money, 0.002, 1000) then
+  if not listing and now and ue.has_authority() and saves.world == now.gs and level == now.level
+    and close(money, now.money, 0.002, 1000) then
     -- A new game's first save, or the player saved under a new name: the data so far goes to that slot.
     set_slot(slot, name, "game saved")
     events.emit("game_saved", slot)
@@ -111,6 +158,7 @@ function saves.note(slot, name, level, money)
 end
 
 local function scan()
+  local new = {}
   for _, s in ipairs(ue.find_all_current("DCTSaveGame")) do
     if ue.valid(s) then
       local slot, name, level, money
@@ -124,10 +172,15 @@ local function scan()
         saves.read_count = (saves.read_count or 0) + 1
         if saves.read_count > 2000 then saves.read_objects, saves.read_count = {}, 0 end
         saves.read_objects[key] = true
-        saves.note(slot, name, level, money)
+        new[#new + 1] = { slot, name, level, money }
       end
     end
   end
+  -- Saving writes one save; a menu that lists saves reads many at once (never taken for "the game saved").
+  local slots = {}
+  for _, n in ipairs(new) do slots[n[1]] = true end
+  local listing = next(slots) ~= nil and next(slots, next(slots)) ~= nil
+  for _, n in ipairs(new) do saves.note(n[1], n[2], n[3], n[4], listing) end
 end
 saves.read_objects = {}
 
@@ -154,13 +207,22 @@ function saves.game_ready()
   -- read_objects stays: a save object read before must not count again as a fresh save
   saves.data, saves.slot, saves.name = {}, nil, nil
   saves.world = now and now.gs or nil
-  if now then
+  -- A guest's own saves say nothing about the host's game: no slot, no data from files.
+  if now and ue.has_authority() then
+    -- The save object closest to the world's money; two saves that fit equally well: none (no guessing).
+    local best, tie
     for i = #saves.seen, 1, -1 do
       local s = saves.seen[i]
       if os.time() - s.t <= 180 and s.level == now.level and close(s.money, now.money, 0.02, 5000) then
-        set_slot(s.slot, s.name, "loaded")
-        break
+        local d = math.abs(s.money - now.money)
+        if not best or d < best.d then best, tie = { s = s, d = d }, nil
+        elseif d == best.d and s.slot ~= best.s.slot then tie = s.slot end
       end
+    end
+    if best and tie then
+      util.warn("save in play: %s and %s fit the world equally, data per save is off for this game", best.s.slot, tie)
+    elseif best then
+      set_slot(best.s.slot, best.s.name, "loaded")
     end
   end
   if not saves.slot then util.log("save in play: none yet (a new game, or the save was not seen)") end

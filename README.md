@@ -255,9 +255,9 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.mesh.load`, `apply`, `look_of` | Own 3D models from OBJ files, see [Own 3D models](docs/models.md) |
 | `DCT.cables.max_length(obj, m)`, `max_length_of(obj)` | Longer cable into one object, see [Longer cables](#longer-cables-experimental) |
 | `DCT.ports.add(obj, n, opts)`, `DCT.ports.count(obj)` | Extra cable outputs, see [Extra cable outputs](#extra-cable-outputs) |
-| `DCT.ports.set_active(obj, n, on)`, `DCT.ports.is_active(obj, n)` | Switch output `n` (1 = first) off or on: an output that is off can't be seen and takes no cable, e.g. until the player bought it. Not saved: set it again after a load |
+| `DCT.ports.set_active(obj, n, on)`, `DCT.ports.is_active(obj, n)` | Switch output `n` (1 = first) off or on: an output that is off can't be seen and takes no cable, e.g. until the player bought it. A cable that is already in stays in. Not saved: set it again after a load |
 | `DCT.cables.refresh(obj)` | Has the game lay again every cable into or out of `obj` whose end is more than 15 cm from its socket, e.g. after a mod moved a socket. Returns how many |
-| `DCT.cables.look(obj, { color, plug, radius })` | Colour (`{r, g, b}`, 0 to 1) of the cable into an object and of its plugs, radius in cm (the game's cables 0.9). Kept when the game draws the cable anew; `radius` takes effect then. `nil` gives back the game's look |
+| `DCT.cables.look(obj, { color, plug, radius })` | Colour (`{r, g, b}`, 0 to 1) of the cable into an object and of its plugs, radius in cm (the game's cables 0.9). Kept when the game draws the cable anew; `radius` takes effect then. Loading a save drops all looks: set them again, e.g. in `game_ready`. `nil` gives back the game's look |
 | `DCT.test(name, fn)` | A test an AI assistant can run in the game, see [AI assistants (MCP)](docs/mcp.md) |
 | `DCT.on_begin_play(fn)` | `fn(actor)` right after the BeginPlay of every actor, also while a save loads. Keep it short |
 | `DCT.has_authority()` | `true` in single player and for the host, and while no world is loaded. See [Co-op](docs/coop.md) |
@@ -406,14 +406,19 @@ end)
   `DCTMods/_saves/<mod id>/<slot>.json` each time the game saves (also autosaves), and reads it when that save loads.
   Not in the mod's own folder: a launcher replaces that folder when the mod is updated. A full reset of the launcher
   ("Remove everything") deletes the whole `DCTMods` folder, and `_saves` with it.
-  Values: what JSON holds (tables, strings, numbers, true/false). Keys of objects in the world: their place, not their
-  name, which changes with every game start.
+  Values: what JSON holds (tables, strings, numbers, true/false). Keys are text in JSON: since 0.8.3 a key that is a
+  whole number (`t[5]`, a list with gaps) comes back as a number; other keys stay text. Keys of objects in the world:
+  their place, not their name, which changes with every game start.
+- The file is written safely: a new file first, then swapped; the one before stays as `<slot>.json.bak`. A file that
+  can't be read is never written over: it is kept as `<slot>.broken-<time>.json` and the mod starts empty (0.8.3).
 - `DCT.save_slot()` gives `slot, name`, e.g. `"DCT_20261213202729_Testing", "Testing"`, or `nil` for a new game.
 - `save_loaded(slot, name)` comes right before `game_ready`; `game_saved(slot)` right after the game saved, before the
   ModKit writes the data.
 - What is not saved is lost, like in the game: after loading without saving, the data is that of the last save.
 - A new game has no slot until its first save. Its data stays in memory until then.
-- Only the host writes. Guests get `nil` for the slot.
+- Only the host writes. Guests get `nil` for the slot and an empty table (0.8.3).
+- The save in play is found by level and money. When two saves fit equally well, there is no slot for that game and
+  the log says so. A menu that lists saves is never taken for "the game saved" (0.8.3).
 
 **Marks** are for yes/no states such as "bought" or "unlocked", and they also work in co-op:
 

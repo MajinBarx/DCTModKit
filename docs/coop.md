@@ -58,7 +58,8 @@ local function set_mark(gs)                          -- host only
 end
 ```
 
-A mark stays in the save, even without the mod. Use one mark with a clear prefix for a yes/no fact. Never use marks as a counter.
+Since ModKit 0.8.2 `DCT.mark("Bought")` and `DCT.has_mark("Bought")` do this for you, with the same name scheme
+(`Mod_<mod id>_<name>`). A mark stays in the save, even without the mod. Use one mark with a clear prefix for a yes/no fact. Never use marks as a counter.
 
 ### 3. React to the state, not to the key press
 

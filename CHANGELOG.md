@@ -11,6 +11,16 @@
 - New: `"only_in"` / `"not_in"` for new parts and `"only_parts"` for new racks: which parts go into which racks. The
   game refuses a part that does not fit, and the rack menu does not list it
 - Thanks to Shinobi (Fiber Cabinet 2.0.0, MIT): all of these come from his mod and his wishes
+- Fixed (found in Shinobi's review of 0.8.2):
+  - Data per save: whole-number keys came back as text after loading; now they are numbers again
+  - Data per save: a file that can't be read was written over with an empty one at the next save; now it is kept as
+    `<slot>.broken-<time>.json`. Files are written to a new file first and swapped, the one before stays as `.bak`
+  - Data per save: a menu listing saves could be taken for "the game saved"; two saves that fit equally no longer give a
+    guessed slot; guests get no slot
+  - `DCT.cables.look`: looks are dropped when a save loads (the objects are new) and for destroyed objects
+  - `DCT.cables.refresh` and moved sockets: racks' `DataPort`, `PowerPort` and `CoolingPort` and the power and cooling
+    cables to racks are laid again too
+  - Moved model parts and planned cable checks of the old world are dropped when a save loads
 
 ## v0.8.2 – 2026-12-16
 

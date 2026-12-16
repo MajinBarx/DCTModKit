@@ -177,7 +177,8 @@ function api.create(mod, kit)
     max_length_of = cables.max_length_of,
     describe = cables.describe,
     look = cables.look,
-    refresh = cables.refresh, -- lays cables again whose end is away from a moved socket; returns how many    -- DCT.cables.look(device, { color = {1, 0.28, 0}, plug = {1, 0.6, 0}, radius = 0.4 })
+    -- DCT.cables.look(device, { color = {1, 0.28, 0}, plug = {1, 0.6, 0}, radius = 0.4 })
+    refresh = cables.refresh, -- lays cables again whose end is away from a moved socket; returns how many
   }
 
   -- Tweaks from Lua (same format as tweaks/*.json). Applied on next reapply.
