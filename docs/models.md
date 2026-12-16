@@ -50,7 +50,10 @@ MyMod/
 
 Placed objects and the ghost while placing show the model. The object's own meshes, its screen and its texts are hidden,
 except those in `keep`. Cable sockets always stay visible, so cables can be plugged in; place the model so that they
-sit on its surface. Collision and the sockets stay where they are on the base: the model only changes the look.
+sit on its surface. The sockets and the collision the player walks against stay those of the base.
+
+For a model bigger than the base, add `"footprint": "model"` to the buildable (next to `model`, not inside it):
+building then keeps the space of the model free, so nothing can be built into it. See the README.
 
 ### Moving parts to the model
 
@@ -72,7 +75,7 @@ A bigger model can cover the object's own screen or its repair parts. `move` put
 The names are the names of the parts (components) of the object; `inspect_object` with the MCP server or the
 Ctrl+F8 dump shows them. `ServiceKit` holds the repair parts of power devices, so it moves them all at once.
 A moved part stays visible, as if it were in `keep`. The ModKit puts the parts back in place once a second, so also
-after loading a save. Cable sockets and collision cannot be moved yet.
+after loading a save. Cable sockets cannot be moved yet.
 
 ## From Lua
 

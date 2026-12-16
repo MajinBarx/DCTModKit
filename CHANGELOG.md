@@ -6,6 +6,8 @@
   the large transformer with `"set": { "CapacityKW": 400 }`. Asked for by Oxren (Better Transformers)
 - New: `"move"` in a buildable's model moves the object's own parts to fit the model, e.g. the live screen of a
   transformer onto the front panel of a bigger model: `"move": { "Screen": { "by": [18, 0, 0] } }`. See docs/models.md
+- New: `"footprint"` in `buildables/*.json`: `"model"` makes building keep the space of the model free, or give a
+  size in cm. Tested with Oxren's NOX transformer model, which is bigger than the base
 - Fixed: a machine screen now shows a value set by `"set"` at once, not only when the machine's state changes
 
 ## v0.8.0 – 2026-12-16
