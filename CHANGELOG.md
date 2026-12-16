@@ -12,6 +12,7 @@
   every result to Lua
 - When UE4SS restarts the Lua mods, the ModKit removes all native hooks; the mods set them again when they load
 - `native/THIRD_PARTY_NOTICES.md` contains the license of MinHook (BSD 2-Clause)
+- Fixed: `install.ps1` doubled lines of UE4SS's `mods.txt` when its keybinds comment was the first line
 
 ## v0.6.1 – 2026-12-15
 

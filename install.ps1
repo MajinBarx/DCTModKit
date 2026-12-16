@@ -101,6 +101,7 @@ if (Test-Path $modsTxt) {
     # UE4SS wants its built-in "Keybinds" entry (and its comment) to stay last.
     $idx = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*;\s*Built-in keybinds' -or $l -match '^\s*Keybinds\s*:' })
     if ($idx -lt 0) { $lines += 'DCTModKit : 1' }
+    elseif ($idx -eq 0) { $lines = @('DCTModKit : 1') + $lines }  # $lines[0..-1] would be the first and the last line
     else { $lines = @($lines[0..($idx - 1)]) + 'DCTModKit : 1' + @($lines[$idx..($lines.Count - 1)]) }
   }
   $lines | Set-Content -Path $modsTxt -Encoding ascii
