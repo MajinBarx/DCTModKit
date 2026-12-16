@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.1 – 2026-12-16
 
 - New: `"set"` in `buildables/*.json` gives the placed objects of a new buildable their own values, e.g. a copy of
   the large transformer with `"set": { "CapacityKW": 400 }`. Asked for by Oxren (Better Transformers)
