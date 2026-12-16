@@ -18,7 +18,6 @@ namespace {
 
 dctmk_api g_dctmk;
 bool g_loaded = false;
-void* g_target = nullptr;
 // UE's exec signature: void (UObject* Context, FFrame& Stack, void* Result)
 using Exec = void (*)(void*, void*, void*);
 Exec g_original = nullptr;
@@ -70,7 +69,7 @@ const char* answer(std::string s) {
 // hook("<UFunction to hook> <another UFunction of the same class>", addresses in hex) -> "hooked ..." or "error: ...".
 DCT_EXPORT const char* hook(const char* text) {
   if (!g_loaded && !(g_loaded = dctmk_hooks_load(&g_dctmk) != 0)) return answer("error: the ModKit has no native hooks (older than 0.7.0?)");
-  if (g_target) return answer("already hooked");
+  // No "already hooked" flag of our own: when UE4SS restarts the Lua mods, the ModKit removes all native hooks and main.lua calls hook() again.
   char* rest = nullptr;
   void* ufunction = reinterpret_cast<void*>(strtoull(text, &rest, 16));
   void* other = reinterpret_cast<void*>(strtoull(rest, nullptr, 16));
@@ -81,7 +80,6 @@ DCT_EXPORT const char* hook(const char* text) {
   if (!g_dctmk.hook_inline("ExampleHooks", "GetRackTier", exec, reinterpret_cast<void*>(&detour),
                            reinterpret_cast<void**>(&g_original)))
     return answer(std::string("error: ") + g_dctmk.last_error());
-  g_target = exec;
   char buf[96];
   snprintf(buf, sizeof buf, "hooked GetRackTier, native code at exe+0x%llX",
            static_cast<unsigned long long>(static_cast<char*>(exec) - reinterpret_cast<char*>(GetModuleHandleW(nullptr))));
@@ -89,9 +87,8 @@ DCT_EXPORT const char* hook(const char* text) {
 }
 
 DCT_EXPORT const char* unhook(const char*) {
-  if (!g_target) return answer("not hooked");
+  if (!g_loaded) return answer("not hooked");
   if (!g_dctmk.hook_remove("ExampleHooks", "GetRackTier")) return answer(std::string("error: ") + g_dctmk.last_error());
-  g_target = nullptr;
   return answer("removed");
 }
 

@@ -245,6 +245,7 @@ DCT.tweak({ target = "settings:DCTLoanSettings", mul = { LateInterestPerMinute =
 | `DCT.tweak(entry)` | A tweak from Lua, same format as the JSON |
 | `DCT.config(defaults)`, `DCT.save_config(t)` | The mod's `config.json` |
 | `DCT.dll(file)` | Loads a DLL from the mod's `dll` folder, see [DLL mods](#dll-mods-dlldll-experimental) |
+| `DCT.on_native(name, fn)`, `DCT.native_hooks()` | Events from native hooks of your DLL, and the hooks that are on, see [Native hooks](docs/hooks.md) |
 | `DCT.ui.menu`, `text`, `box`, `style` | Menus in the look of the game, see [In-game UI](docs/ui.md) |
 | `DCT.export(t)`, `DCT.import(id)`, `DCT.is_loaded(id)` | Cooperation between mods |
 | `DCT.json.decode/encode`, `DCT.json.array(t)` | JSON; `array` marks a table as a list so it is written as `[]` even when empty |
@@ -445,6 +446,8 @@ extern "C" __declspec(dllexport) const char* greet(const char* text) {
 - Tested in game in single player with ExampleDll. Co-op is untested.
 - A DLL stays loaded until the game closes. Close the game before you replace it. Ctrl+F7 does not reload it.
 - `multiplayer` has no effect on DLLs. Check `DCT.has_authority()` yourself.
+- A DLL can also hook functions of the game, including C++ code that Lua can't reach. See [Native hooks](docs/hooks.md)
+  and the example ExampleHooks (needs 0.7.0).
 
 ExampleDll contains the C++ source, a build script and the Lua side. Run `src\build.ps1` in its folder first (Visual Studio 2022
 C++ Build Tools), then set `"enabled": true` in its `mod.json`.
