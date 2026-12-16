@@ -1,0 +1,1 @@
+MinHook v1.3.4 (commit c3fcafd) from https://github.com/TsudaKageyu/minhook, unchanged: LICENSE.txt, AUTHORS.txt, include/, src/.

@@ -19,6 +19,11 @@
 //   dll_hash <folder>              (checksum over all *.dll directly in the folder)
 //   dll_load <folder> <file> <checksum>   (refused if the checksum is another one)
 //   dll_call <folder> <file> <function> <argument as hex>   (result: "s" + text as hex, or "n" for NULL)
+//   hooks                          (native hooks of mods: count, then owner/name=kind@place)
+//   events                         (takes the events hooks posted: dropped count, then name:data in hex)
+//   hook_remove <owner> <name>
+//   hook_remove_owner <owner>
+// DLLs of mods hook functions with the C API in dctmk_hooks.h (dctmk_hooks.cpp).
 // Byte fields are hex ("84 C0 74"); <find> may contain ?? wildcards.
 // Result, one line per command:  <id> TAB ok|error TAB <message>
 #define WIN32_LEAN_AND_MEAN
@@ -35,6 +40,11 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+void dctmk_hooks_init();
+bool dctmk_hook_overlaps(const uint8_t* p, size_t n, std::string& out);
+bool dctmk_hooks_command(const std::vector<std::string>& a, std::string& msg, std::string& err);
+void dctmk_hooked_bytes(std::vector<std::pair<std::string, std::vector<uint8_t>>>& out);
 
 namespace {
 
@@ -122,8 +132,25 @@ bool readable(DWORD protect) {
                      PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
-// Searches the executable sections of the main module.
+std::string find_unique_raw(const std::vector<PatByte>& pat, uint8_t*& result);
+
+// Searches the executable sections of the main module. A place that a native hook changed is found in the bytes the
+// hook saved, and reported as used by that hook.
 std::string find_unique(const std::vector<PatByte>& pat, uint8_t*& result) {
+  std::string e = find_unique_raw(pat, result);
+  if (e.rfind("pattern not found", 0) != 0) return e;
+  std::vector<std::pair<std::string, std::vector<uint8_t>>> saved;
+  dctmk_hooked_bytes(saved);
+  for (auto& w : saved)
+    for (size_t at = 0; at + pat.size() <= w.second.size(); ++at) {
+      size_t i = 0;
+      while (i < pat.size() && (pat[i].any || w.second[at + i] == pat[i].value)) ++i;
+      if (i == pat.size()) return "place is used by " + w.first;
+    }
+  return e;
+}
+
+std::string find_unique_raw(const std::vector<PatByte>& pat, uint8_t*& result) {
   size_t fixed = 0, anchor = 0, best = SIZE_MAX;
   for (size_t i = 0; i < pat.size(); ++i) {
     if (pat[i].any) continue;
@@ -251,6 +278,8 @@ std::string do_apply(const std::vector<std::string>& f, std::string& msg) {
   for (auto& p : g_patches)
     if (addr < p.addr + p.original.size() && p.addr < addr + want.size())
       return "overlaps active patch '" + p.id + "'";
+  std::string hook;
+  if (dctmk_hook_overlaps(addr, want.size(), hook)) return "overlaps " + hook;
   if (memcmp(addr, want.data(), want.size()) != 0) return "original bytes differ from 'expect'";
 
   // Recorded first, so that nothing can fail between writing and remembering.
@@ -891,6 +920,10 @@ std::string cables_on(const std::string& name, std::string& msg) {
   for (auto& s : g_cable_sites)
     if (!strcmp(cable_state(s), "foreign")) return std::string(s.key) + " at " + rva(s.addr) + " was changed by someone else";
   for (auto& s : g_cable_sites) {
+    std::string hook;
+    if (dctmk_hook_overlaps(s.addr, s.len, hook)) return std::string(s.key) + " at " + rva(s.addr) + " is used by " + hook;
+  }
+  for (auto& s : g_cable_sites) {
     if (!strcmp(cable_state(s), "ours")) continue;
     e = write_code(s.addr, s.ours, s.len);
     if (!e.empty()) {
@@ -1055,6 +1088,8 @@ void run() {
       e = do_clipboard(a[1], msg);
     } else if (a[0] == "selftest") {
       e = do_selftest(msg);
+    } else if (dctmk_hooks_command(a, msg, e)) {
+      if (a[0] == "hooks" || a[0] == "events") id = a[0];
     } else {
       e = "unknown command";
     }
@@ -1068,6 +1103,27 @@ void run() {
 
 }  // namespace
 
+// For dctmk_hooks.cpp.
+std::string dctmk_find_unique(const char* pattern, uint8_t*& result) {
+  std::vector<PatByte> pat;
+  if (!parse_bytes(pattern, true, pat)) return "bad pattern";
+  return find_unique(pat, result);
+}
+bool dctmk_patch_overlaps(const uint8_t* p, size_t n, std::string& who) {
+  for (auto& q : g_patches)
+    if (p < q.addr + q.original.size() && q.addr < p + n) { who = "code patch '" + q.id + "'"; return true; }
+  if (g_cable_found)
+    for (auto& s : g_cable_sites)
+      if (strcmp(cable_state(s), "original") && p < s.addr + s.len && s.addr < p + n) {
+        who = std::string("longer cables (") + s.key + ")";
+        return true;
+      }
+  return false;
+}
+std::string dctmk_rva(const uint8_t* p) { return rva(p); }
+bool dctmk_in_code(const uint8_t* p, size_t n) { return in_code(p, n); }
+CRITICAL_SECTION& dctmk_lock() { return g_lock; }
+
 // Signature-compatible with lua_CFunction; returns no Lua values.
 extern "C" __declspec(dllexport) int dctmk_run(void*) {
   EnterCriticalSection(&g_lock);
@@ -1080,6 +1136,7 @@ BOOL APIENTRY DllMain(HMODULE m, DWORD reason, LPVOID) {
   if (reason == DLL_PROCESS_ATTACH) {
     g_self = m;
     InitializeCriticalSection(&g_lock);
+    dctmk_hooks_init();
     DisableThreadLibraryCalls(m);
   }
   return TRUE;

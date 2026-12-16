@@ -16,6 +16,20 @@ __declspec(allocate(".tcode")) extern const unsigned char target[] = {
 __declspec(allocate(".tcode")) extern const unsigned char dup[] = {
     0xB9, 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0xC3, 0xCC, 0xB9, 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0xC3, 0xCC};
 
+// mov eax,[rip+3] ; add eax,ecx ; ret ; dd 100   ->  f(x) = 100 + x, with a RIP-relative first instruction
+__declspec(allocate(".tcode")) extern const unsigned char hookme[] = {
+    0x8B, 0x05, 0x03, 0x00, 0x00, 0x00, 0x01, 0xC8, 0xC3, 0x64, 0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC};
+
+struct Shape { virtual int sides() const { return 3; } virtual ~Shape() = default; };
+static int (*g_orig)(int) = nullptr;
+static int doubled(int x) { return g_orig(x) * 2; }
+static int (*g_orig2)(int) = nullptr;
+static int tripled(int x) { return g_orig2(x) * 3; }
+static int (*g_vorig)(const Shape*) = nullptr;
+static int more_sides(const Shape* s) { return g_vorig(s) + 10; }
+
+__declspec(noinline) static int vcall(const Shape* x) { return x->sides(); }
+
 static int (*run_)(void*);
 static std::string dir;
 static int fails = 0;
@@ -144,6 +158,92 @@ int main(int argc, char** argv) {
     ok &= has(call("apply\ta\t1\t" + find + "\t44\t45\n"), "\tok\t") && has(call("revert\ta\n"), "\tok\t");
   stop = true; for (auto& t : ts) t.join();
   check("100x under load", ok && bad == 0 && fn() == A, std::to_string(calls.load()) + " calls");
+  // Native hooks.
+  {
+    using F = int (*)(int);
+    using HookInline = int (*)(const char*, const char*, void*, void*, void**);
+    using HookPattern = int (*)(const char*, const char*, const char*, int, void*, void**);
+    using HookVtable = int (*)(const char*, const char*, void*, int, void*, void**);
+    using Remove = int (*)(const char*, const char*);
+    using Err = const char* (*)();
+    using Find = void* (*)(const char*);
+    using Ev = void (*)(const char*, const char*);
+    auto ver = reinterpret_cast<int (*)()>(GetProcAddress(m, "dctmk_api_version"));
+    auto hi = reinterpret_cast<HookInline>(GetProcAddress(m, "dctmk_hook_inline"));
+    auto hp = reinterpret_cast<HookPattern>(GetProcAddress(m, "dctmk_hook_pattern"));
+    auto hv = reinterpret_cast<HookVtable>(GetProcAddress(m, "dctmk_hook_vtable"));
+    auto rm = reinterpret_cast<Remove>(GetProcAddress(m, "dctmk_hook_remove"));
+    auto err = reinterpret_cast<Err>(GetProcAddress(m, "dctmk_last_error"));
+    auto findp = reinterpret_cast<Find>(GetProcAddress(m, "dctmk_find"));
+    auto ev = reinterpret_cast<Ev>(GetProcAddress(m, "dctmk_event"));
+    check("hook API exported", ver && hi && hp && hv && rm && err && findp && ev && ver() == 1);
+    volatile F f = reinterpret_cast<F>(const_cast<unsigned char*>(hookme));
+    const char* pat = "8B 05 03 00 00 00 01 C8 C3 64";
+    check("find", findp(pat) == hookme && findp("8B 05 03 00 00 00 01 C8 C3 65") == nullptr && has(err(), "not found"), err());
+    check("unhooked", f(5) == 105);
+    int ok = hp("ModA", "Double", pat, 0, reinterpret_cast<void*>(&doubled), reinterpret_cast<void**>(&g_orig));
+    check("hook_pattern", ok == 1 && f(5) == 210, std::to_string(f(5)) + " " + err());
+    r = call("hooks\n"); check("hooks list", has(r, "hooks\tok\t1 ModA/Double=inline@"), r);
+    ok = hp("ModB", "Triple", pat, 0, reinterpret_cast<void*>(&tripled), reinterpret_cast<void**>(&g_orig2));
+    check("second hook on the same place refused", ok == 0 && has(err(), "ModA/Double") && f(5) == 210, err());
+    ok = hp("ModA", "Double", pat, 0, reinterpret_cast<void*>(&tripled), reinterpret_cast<void**>(&g_orig2));
+    check("same name refused", ok == 0 && has(err(), "already exists"), err());
+    ok = hp("bad name", "x", pat, 0, reinterpret_cast<void*>(&tripled), reinterpret_cast<void**>(&g_orig2));
+    check("bad owner refused", ok == 0 && has(err(), "bad owner"), err());
+    ok = hi("ModB", "Stack", &ok, reinterpret_cast<void*>(&tripled), reinterpret_cast<void**>(&g_orig2));
+    check("target outside the code refused", ok == 0 && has(err(), "not in the game's code"), err());
+    r = call("apply\tp\t0\t8B 05 03 00 00 00 01 C8\t01 C8\t01 C8\n");
+    check("code patch on a hooked place refused", has(r, "\terror\tplace is used by hook 'ModA/Double'"), r);
+    r = call("hook_remove\tModA\tDouble\n"); check("hook_remove", has(r, "\tok\tremoved") && f(5) == 105, r);
+    r = call("hook_remove\tModA\tDouble\n"); check("hook_remove twice", has(r, "no such hook"), r);
+    ok = hp("ModB", "Triple", pat, 0, reinterpret_cast<void*>(&tripled), reinterpret_cast<void**>(&g_orig2));
+    check("hook again after removing", ok == 1 && f(5) == 315, err());
+    check("remove via API", rm("ModB", "Triple") == 1 && f(5) == 105 && rm("ModB", "Triple") == 0);
+    r = call("apply\tp\t1\t" + find + "\t44\t45\n");
+    ok = hi("ModA", "OnPatch", const_cast<unsigned char*>(target), reinterpret_cast<void*>(&tripled), reinterpret_cast<void**>(&g_orig2));
+    check("hook on a code patch refused", has(r, "\tok\t") && ok == 0 && has(err(), "code patch 'p'"), err());
+    call("revert\tp\n");
+
+    // vtable
+    Shape* s = new Shape();
+    check("vtable before", vcall(s) == 3);
+    ok = hv("ModV", "Sides", s, 0, reinterpret_cast<void*>(&more_sides), reinterpret_cast<void**>(&g_vorig));
+    check("hook_vtable", ok == 1 && vcall(s) == 13, err());
+    Shape* s2 = new Shape();
+    check("vtable hook applies to every object of the class", vcall(s2) == 13);
+    ok = hv("ModW", "Sides", s, 0, reinterpret_cast<void*>(&more_sides), reinterpret_cast<void**>(&g_vorig));
+    check("second vtable hook on the slot refused", ok == 0 && has(err(), "ModV/Sides"), err());
+    struct { void* vtable = nullptr; } notobj;
+    ok = hv("ModV", "Bad", &notobj, 0, reinterpret_cast<void*>(&more_sides), reinterpret_cast<void**>(&g_vorig));
+    check("object without vtable refused", ok == 0, err());
+    r = call("hook_remove_owner\tModV\n"); check("hook_remove_owner", has(r, "1 removed") && vcall(s) == 3, r);
+    delete s; delete s2;
+
+    // events
+    std::vector<std::thread> et;
+    for (int i = 0; i < 4; ++i) et.emplace_back([&] { for (int k = 0; k < 300; ++k) ev("cable.plugged", "a\tb"); });
+    for (auto& t : et) t.join();
+    ev("bad name", "x");
+    r = call("events\n");
+    size_t n = 0; for (size_t p = 0; (p = r.find(" 6361626c652e706c7567676564:610962", p)) != std::string::npos; ++p) ++n;
+    check("events", has(r, "events\tok\t200 ") && n == 1000, std::to_string(n));
+    r = call("events\n"); check("events taken", r == "events\tok\t0\n", r);
+
+    // Hook and unhook while 8 threads call the function.
+    std::atomic<bool> stop2{false}; std::atomic<long> bad2{0}, calls2{0};
+    std::vector<std::thread> ht;
+    for (int i = 0; i < 8; ++i) ht.emplace_back([&] {
+      while (!stop2) { int v = f(7); if (v != 107 && v != 214) ++bad2; ++calls2; }
+    });
+    bool hok = true;
+    for (int i = 0; i < 50; ++i) {
+      hok &= hp("ModL", "Load", pat, 0, reinterpret_cast<void*>(&doubled), reinterpret_cast<void**>(&g_orig)) == 1;
+      Sleep(1);
+      hok &= rm("ModL", "Load") == 1;
+    }
+    stop2 = true; for (auto& t : ht) t.join();
+    check("hook 50x under load", hok && bad2 == 0 && f(7) == 107, std::to_string(calls2.load()) + " calls");
+  }
   printf("%d failed\n", fails);
   return fails != 0;
 }
