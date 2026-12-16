@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- New: `"unlock_level"` for new parts in `parts/*.json`: the company level from which a part can be bought in the rack
+  menu, like for buildables
+- New: `"category_of"` for buildables: the build menu tab of a buildable of the game, with its translations. A plain
+  `"category"` text made a tab of its own in games in another language (e.g. "Cable management" in a German game)
+- New: texts in `parts/*.json` and `buildables/*.json` may be one per language: `{ "en": "...", "de": "..." }`;
+  the game's language is used, else English
+- Thanks to Shinobi (Fiber Cabinet 2.0.0, MIT): all three come from his mod
+
 ## v0.8.2 – 2026-12-16
 
 - New: `DCT.add_paid(obj, amount)` and `DCT.paid(obj)`: an upgrade bought later for a built object comes back when it

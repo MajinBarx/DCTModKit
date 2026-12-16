@@ -149,14 +149,18 @@ A new part is a copy of an existing one with its own name, price and values. Nee
 |---|---|
 | `id` | Required. Unique: small letters, digits and `_`, with the same prefix as `base` (e.g. `ram_`). Never change it after a release, because saves refer to it |
 | `base` | Required. The part to copy, e.g. `ram_256`. The file names `DA_Part_<base>` are in `DCTMods/_dump/assets.json` (Ctrl+F8) |
-| `name` | Required. Name in the game |
+| `name` | Required. Name in the game. A text, or one per language (see below) |
 | `description`, `short_name` | Optional texts. Without `description`, the name is used |
 | `price` | Optional whole number. Default: the price of `base` |
+| `unlock_level` | Optional company level from which it can be bought in the rack menu. Without it, it can be bought from the start |
 | `set` | Optional values: `RamGB`, `RamNeedGB`, `PowerWatts`, `PsuCapacityWatts`, `PsuEfficiency`, `CpuMultiplier`, `TokensPerSecond`, `HashRate`, `MaxGpus`, `StorageTokens`, `RebuildSeconds`, `FaultTolerance`, `FailWeight`, `Tier`. The others stay as in `base` |
 
 - The part looks like its base: same 3D model and icon.
 - **Saves:** placed parts are stored in the save. In our test with RAM, a save that was loaded without the mod got the
   base part (256 GB) instead. Still tell players to back up their saves.
+- **Texts per language:** every text (`name`, `description`, `short_name`) may be `{ "en": "512 GB RAM", "de": "512 GB RAM (DE)" }`
+  with two-letter language codes. The game's language is used, else English, else the first language from a to z. It is
+  picked at game start, so a language changed in the game's options shows after a restart. The same works in buildables.
 - Parts are created at game start, so changes to `parts/*.json` need a restart. Ctrl+F9 shows the state of every part.
 - Tweaks with a fitting target or wildcard also change the build price (`Cost`) of new parts.
 - Tested with RAM in single player. Other part types and co-op are untested. Parts ignore `multiplayer`, so everyone in the session should use the same mod version.
@@ -187,9 +191,10 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 |---|---|
 | `id` | Required. Unique: letters, digits and `_`. Never change it after a release, because saves refer to it |
 | `base` | Required. The buildable to copy: the name after `DA_Build_`, e.g. `NetworkSwitch8` for `DA_Build_NetworkSwitch8`. The names are in `DCTMods/_dump/assets.json` (Ctrl+F8) |
-| `name` | Required. Name in the build menu and of placed objects |
+| `name` | Required. Name in the build menu and of placed objects. A text, or one per language: `{ "en": "...", "de": "..." }` (see new parts) |
 | `description` | Optional. Default: the description of `base` |
-| `category` | Optional tab of the build menu, e.g. `Cable management`. Default: the tab of `base` |
+| `category` | Optional tab of the build menu as a text. A text that differs from the game's tab in the player's language makes a new tab, so for a tab of the game use `category_of` |
+| `category_of` | Optional: the tab of another buildable of the game, with its translations, e.g. `NetworkSwitch12` for the cable management tab. Not together with `category`. Default: the tab of `base` |
 | `price` | Optional whole number. Default: the price of `base` |
 | `refund` | Optional share of the price you get back when you remove it, from `0` to `1`. Default: as `base` |
 | `unlock_level` | Optional company level from which it can be built. Without it, it can be built from the start |

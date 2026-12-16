@@ -1,7 +1,7 @@
 -- New buildables: buildables/*.json of a mod.
 --
 --   { "buildables": [ { "id": "FiberCabinet", "base": "NetworkSwitch8", "name": "Fiber cabinet",
---                       "description": "...", "price": 4500, "category": "Cable management",
+--                       "description": "...", "price": 4500, "category_of": "NetworkSwitch12",
 --                       "unlock_level": 4, "outputs": 30, "set": { "CapacityKW": 400 } } ] }
 --
 -- A new buildable is a copy of an existing build definition in memory, added to the game's build
@@ -20,11 +20,10 @@ local buildables = {
 }
 
 buildables.CATALOG = "/Game/DCT/Data/DA_DCT_BuildCatalog.DA_DCT_BuildCatalog"
-buildables.PROGRESSION = "/Game/DCT/Data/DA_DCT_Progression.DA_DCT_Progression"
+buildables.PROGRESSION = parts.PROGRESSION
 local DATA = "/Game/DCT/Data/DA_Build_"
 local THUMBS = "/Game/DCT/UI/Thumbnails/T_Build_"
 local KRL = "/Script/Engine.Default__KismetRenderingLibrary"
-local KSL = "/Script/Engine.Default__KismetSystemLibrary"
 
 -- RF_Public | RF_Standalone | RF_MarkAsRootSet: findable by path, never garbage collected.
 local FLAGS = 0x1 | 0x2 | 0x80
@@ -45,6 +44,13 @@ local function check_number(v, what, low, high, whole)
   return v
 end
 
+-- Texts for the game's language (see parts.pick).
+function buildables.pick_texts(e)
+  e.name = parts.pick(e.raw.name)
+  e.description = e.raw.description ~= nil and parts.pick(e.raw.description) or nil
+  e.category = e.raw.category ~= nil and parts.pick(e.raw.category) or nil
+end
+
 local function parse(mod, b, mod_dir)
   if type(b) ~= "table" then error("must be an object", 0) end
   for _, key in ipairs({ "id", "base" }) do
@@ -53,9 +59,18 @@ local function parse(mod, b, mod_dir)
     end
   end
   local e = { mod = mod, id = b.id, base = b.base, state = "waiting" }
-  e.name = check_text(b.name, "name")
-  e.description = b.description ~= nil and check_text(b.description, "description") or nil
-  if b.category ~= nil then e.category = check_text(b.category, "category") end
+  -- Texts may be one per language: { "en": "...", "de": "..." } (picked when the buildable is made).
+  e.raw = { name = parts.check_text(b.name, "name") }
+  if b.description ~= nil then e.raw.description = parts.check_text(b.description, "description") end
+  if b.category ~= nil then e.raw.category = parts.check_text(b.category, "category") end
+  if b.category_of ~= nil then
+    if b.category ~= nil then error("use either 'category' or 'category_of', not both", 0) end
+    if type(b.category_of) ~= "string" or not b.category_of:match("^%a[%w_]*$") then
+      error("'category_of' must be a buildable of the game, e.g. \"NetworkSwitch12\"", 0)
+    end
+    e.category_of = b.category_of
+  end
+  buildables.pick_texts(e)
   if b.price ~= nil then e.price = check_number(b.price, "price", 0, 1e12, true) end
   if b.refund ~= nil then e.refund = check_number(b.refund, "refund", 0, 1) end
   if b.unlock_level ~= nil then e.unlock_level = check_number(b.unlock_level, "unlock_level", 1, MAX_LEVEL, true) end
@@ -235,50 +250,21 @@ local function index_of(list, obj)
   return nil
 end
 
--- The object a soft reference points at, if it is loaded.
-local function soft_target(soft)
-  local ksl = ue.find_object(KSL)
-  if not ksl then return nil end
-  local ok, o = pcall(function() return ksl:Conv_SoftObjectReferenceToObject(soft) end)
-  if ok and ue.is_valid(o) then return o end
-  return nil
-end
+local function text(v) return tostring(ue.to_lua(v)) end
 
-local function unlock_row(rows, def)
-  for i = 1, #rows do
-    if same(soft_target(rows[i].Definition), def) then return i end
+-- The tab of another buildable of the game, with its translations: a plain text that differs from the
+-- game's tab in the player's language (e.g. "Cable management" in a German game) makes a tab of its own.
+-- Found by Shinobi (Fiber Cabinet, MIT).
+local function copy_category(e, def, base)
+  local src = ue.find_object(DATA .. e.category_of .. ".DA_Build_" .. e.category_of)
+  if not ue.is_valid(src) then error("'category_of': the game has no buildable '" .. e.category_of .. "'", 0) end
+  local want, before = text(src.MenuCategory), text(base.MenuCategory)
+  pcall(function() def.MenuCategory = src.MenuCategory end)
+  if text(def.MenuCategory) ~= want then parts.set_text(def, base, "MenuCategory", want) end
+  if text(base.MenuCategory) ~= before then
+    ue.set_path(base, "MenuCategory", before)
+    error("'category_of' can't be set without changing the original buildable", 0)
   end
-  return nil
-end
-
--- The level from which a buildable can be built. Without a row it can be built from the start.
-local function set_unlock(e, def)
-  local progression = ue.find_object(buildables.PROGRESSION) or error("the game's progression is not loaded", 0)
-  local rows = progression.BuildableUnlocks
-  local i = unlock_row(rows, def)
-  if not i then
-    local ksl = ue.find_object(KSL) or error("KismetSystemLibrary not found", 0)
-    local soft = ksl:Conv_ObjectToSoftObjectReference(def)
-    -- Check before writing: a wrong value in a soft reference would crash the game.
-    if ue.utype(soft) ~= "TSoftObjectPtrUserdata" or not same(soft_target(soft), def) then
-      error("can't make a reference to the new buildable (" .. ue.utype(soft) .. ")", 0)
-    end
-    if #rows == 0 or ue.utype(rows[1].Definition) ~= "TSoftObjectPtrUserdata" then
-      error("the game's unlock list looks different than expected", 0)
-    end
-    local n = #rows
-    local _ = rows[n + 1]
-    if #rows ~= n + 1 then error("the unlock list did not grow", 0) end
-    rows[n + 1] = rows[1]
-    rows[n + 1].Definition = soft
-    i = n + 1
-    if not same(soft_target(rows[i].Definition), def) then
-      rows[i].Level = rows[1].Level
-      error("the unlock row does not point to the new buildable", 0)
-    end
-    parts.keep(progression, def:GetOuter())
-  end
-  rows[i].Level = e.unlock_level
 end
 
 local function create_definition(e, base)
@@ -299,6 +285,7 @@ local function create_definition(e, base)
   parts.set_text(def, base, "DisplayName", e.name)
   if e.description then parts.set_text(def, base, "Description", e.description) end
   if e.category then parts.set_text(def, base, "MenuCategory", e.category) end
+  if e.category_of then copy_category(e, def, base) end
   if e.price then def.Cost = e.price end
   if e.refund then def.RefundFraction = e.refund end
   if not ue.find_object(path) then error("the new buildable can't be found as " .. path, 0) end
@@ -354,6 +341,7 @@ function buildables.ensure()
   if not catalog then return end
   for _, e in ipairs(buildables.entries) do
     if e.state ~= "failed" then
+      if e.state == "waiting" then buildables.pick_texts(e) end   -- the game's language is known by now
       local ok, def = pcall(create, e, catalog)
       if not ok then
         e.state, e.error = "failed", tostring(def)
@@ -361,7 +349,7 @@ function buildables.ensure()
       else
         e.def = def
         if e.unlock_level and not e.unlock_done then
-          local uok, uerr = pcall(set_unlock, e, def)
+          local uok, uerr = pcall(parts.set_unlock, def, e.unlock_level)
           e.unlock_done = true
           if not uok then
             e.unlock_error = tostring(uerr)
