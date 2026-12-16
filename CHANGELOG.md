@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.0 – 2026-12-16
 
 - New: `DCT.valid(obj)`, true if an object exists and is not destroyed, and `DCT.level()`, the company level. Thanks
   to 3vilGn0m3: both come from his Ceiling Shelf mod
