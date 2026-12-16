@@ -365,19 +365,128 @@ end
 
 function ue.load_asset(path) return call("LoadAsset", path) end
 
--- key = "F8", mods = {"CONTROL", "SHIFT"}
+-- Keys ----------------------------------------------------------------------------
+-- UE4SS 4.0.0 runs RegisterKeyBind on its own thread, in the Lua state that the game thread uses for
+-- hooks (UE4SS issue #1445). A key and a hook at the same moment can break the Lua stack and crash
+-- the game. So the kit asks the player controller once a frame, on the game thread, which keys went
+-- down. Keys that the engine doesn't know (F13 and up, media keys) still use RegisterKeyBind.
+
+-- UE4SS key name -> engine key name (EKeys)
+local ENGINE_KEY = {
+  LEFT_MOUSE_BUTTON = "LeftMouseButton", RIGHT_MOUSE_BUTTON = "RightMouseButton",
+  MIDDLE_MOUSE_BUTTON = "MiddleMouseButton", XBUTTON_ONE = "ThumbMouseButton", XBUTTON_TWO = "ThumbMouseButton2",
+  BACKSPACE = "BackSpace", TAB = "Tab", RETURN = "Enter", PAUSE = "Pause", CAPS_LOCK = "CapsLock",
+  ESCAPE = "Escape", SPACE = "SpaceBar", PAGE_UP = "PageUp", PAGE_DOWN = "PageDown", END = "End", HOME = "Home",
+  LEFT_ARROW = "Left", UP_ARROW = "Up", RIGHT_ARROW = "Right", DOWN_ARROW = "Down", INS = "Insert", DEL = "Delete",
+  ZERO = "Zero", ONE = "One", TWO = "Two", THREE = "Three", FOUR = "Four",
+  FIVE = "Five", SIX = "Six", SEVEN = "Seven", EIGHT = "Eight", NINE = "Nine",
+  NUM_ZERO = "NumPadZero", NUM_ONE = "NumPadOne", NUM_TWO = "NumPadTwo", NUM_THREE = "NumPadThree",
+  NUM_FOUR = "NumPadFour", NUM_FIVE = "NumPadFive", NUM_SIX = "NumPadSix", NUM_SEVEN = "NumPadSeven",
+  NUM_EIGHT = "NumPadEight", NUM_NINE = "NumPadNine",
+  MULTIPLY = "Multiply", ADD = "Add", SUBTRACT = "Subtract", DECIMAL = "Decimal", DIVIDE = "Divide",
+  NUM_LOCK = "NumLock", SCROLL_LOCK = "ScrollLock",
+  OEM_ONE = "Semicolon", OEM_PLUS = "Equals", OEM_COMMA = "Comma", OEM_MINUS = "Hyphen", OEM_PERIOD = "Period",
+  OEM_TWO = "Slash", OEM_THREE = "Tilde", OEM_FOUR = "LeftBracket", OEM_FIVE = "Backslash",
+  OEM_SIX = "RightBracket", OEM_SEVEN = "Apostrophe",
+}
+for c = string.byte("A"), string.byte("Z") do ENGINE_KEY[string.char(c)] = string.char(c) end
+for i = 1, 12 do ENGINE_KEY["F" .. i] = "F" .. i end
+
+local MODIFIERS = {
+  CONTROL = { "LeftControl", "RightControl" }, SHIFT = { "LeftShift", "RightShift" }, ALT = { "LeftAlt", "RightAlt" },
+}
+local MODIFIER_ORDER = { "CONTROL", "SHIFT", "ALT" }
+
+local binds = {}         -- { key, engine, mods = { CONTROL = true }, fn }
+local polling = nil      -- nil: not started, true: running, false: broken, binds went to RegisterKeyBind
+local fkeys = {}         -- engine key name -> FKey table, made on the game thread
+local was_down = {}      -- engine key name -> down at the last poll
+local pc, pc_polls = nil, 0
+ue.key_stats = { polls = 0, fired = 0 }
+
+local function register(b)
+  if b.registered then return true end
+  b.registered = true
+  if b.mod_list then return RegisterKeyBind(Key[b.key], b.mod_list, b.queued) end
+  return RegisterKeyBind(Key[b.key], b.queued)
+end
+
+local function fkey(name)
+  local k = fkeys[name]
+  if not k then k = { KeyName = FName(name) }; fkeys[name] = k end
+  return k
+end
+
+-- The controller that gets the keys, also in the main menu. Looked up again every few seconds:
+-- after loading a save the old one can stay valid for a while.
+local function controller()
+  pc_polls = pc_polls + 1
+  if pc and pc_polls < 200 and ue.is_valid(pc) then return pc end
+  pc, pc_polls = ue.local_player() or ue.find_first("PlayerController"), 0
+  return pc
+end
+
+local function stop_polling(reason)
+  polling = false
+  util.warn("key binds: asking the game for keys failed (%s); using UE4SS key binds again", tostring(reason))
+  for _, b in ipairs(binds) do util.try("key " .. b.key, register, b) end
+end
+
+local function poll()
+  if polling ~= true then return true end
+  ue.key_stats.polls = ue.key_stats.polls + 1
+  local p = controller()
+  if not p then was_down = {}; return end
+  local now = {}
+  local function down(name)
+    local v = now[name]
+    if v == nil then
+      v = p:IsInputKeyDown(fkey(name)) == true or p:WasInputKeyJustPressed(fkey(name)) == true
+      now[name] = v
+    end
+    return v
+  end
+  local ok, e = pcall(function()
+    local fired = {}
+    for _, b in ipairs(binds) do
+      if b.engine and down(b.engine) and not was_down[b.engine] then fired[#fired + 1] = b end
+    end
+    for _, b in ipairs(fired) do
+      local match = true
+      for _, m in ipairs(MODIFIER_ORDER) do
+        local held = down(MODIFIERS[m][1]) or down(MODIFIERS[m][2])
+        if held ~= (b.mods[m] == true) then match = false; break end
+      end
+      if match then ue.key_stats.fired = ue.key_stats.fired + 1; util.try("key " .. b.key, b.fn) end
+    end
+  end)
+  if not ok then pc = nil; stop_polling(e); return true end
+  for _, b in ipairs(binds) do if b.engine then was_down[b.engine] = now[b.engine] end end
+end
+
+-- key = "F8", mods = {"CONTROL", "SHIFT"}. fn runs on the game thread.
 function ue.bind_key(key, mods, fn)
   if type(_G.Key) ~= "table" or Key[key] == nil then
     error("unknown key: " .. tostring(key), 0)
   end
+  local b = { key = key, engine = ENGINE_KEY[key], mods = {}, fn = fn }
+  b.queued = function() ue.in_game_thread(fn) end
   if mods and #mods > 0 then
-    local m = {}
+    b.mod_list = {}
     for i, name in ipairs(mods) do
-      m[i] = ModifierKey[name] or error("unknown modifier: " .. tostring(name), 0)
+      b.mod_list[i] = ModifierKey[name] or error("unknown modifier: " .. tostring(name), 0)
+      if not MODIFIERS[name] then b.engine = nil end
+      b.mods[name] = true
     end
-    return RegisterKeyBind(Key[key], m, fn)
   end
-  return RegisterKeyBind(Key[key], fn)
+  binds[#binds + 1] = b
+  local can_poll = b.engine and type(_G.FName) == "function" and type(_G.LoopInGameThreadWithDelay) == "function"
+  if not can_poll or polling == false then return register(b) end
+  if polling == nil then
+    polling = true
+    ue.loop(1, poll)
+  end
+  return true
 end
 
 return ue

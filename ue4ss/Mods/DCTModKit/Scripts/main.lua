@@ -53,9 +53,7 @@ if mcp.enabled(mods_dir) then
 end
 
 local function bind(key, fn)
-  util.try("key " .. key, ue.bind_key, key, { "CONTROL" }, function()
-    ue.in_game_thread(function() util.try("Ctrl+" .. key, fn) end)
-  end)
+  util.try("key " .. key, ue.bind_key, key, { "CONTROL" }, function() util.try("Ctrl+" .. key, fn) end)
 end
 
 -- Find a value: a menu over the values of the running game. Click one: a line for tweaks/*.json on the clipboard.

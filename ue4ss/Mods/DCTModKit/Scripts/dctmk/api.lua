@@ -85,11 +85,9 @@ function api.create(mod, kit)
   function DCT.key(key, mods, fn)
     if type(mods) == "function" then fn, mods = mods, nil end
     return ue.bind_key(key, mods, function()
-      ue.in_game_thread(function()
-        if ui.typing() then return end
-        local ok, e = pcall(fn)
-        if not ok then util.err("[%s] key %s: %s", id, key, tostring(e)) end
-      end)
+      if ui.typing() then return end
+      local ok, e = pcall(fn)
+      if not ok then util.err("[%s] key %s: %s", id, key, tostring(e)) end
     end)
   end
 

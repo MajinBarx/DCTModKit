@@ -83,7 +83,7 @@ local function start()                                   -- with the first menu:
   started = true
   local function bind(key, fn)
     ue.bind_key(key, nil, function()
-      if open_menu then ue.in_game_thread(function() guarded(fn) end) end
+      if open_menu then guarded(fn) end
     end)
   end
   bind("LEFT_MOUSE_BUTTON", click)
