@@ -62,6 +62,22 @@ function parts.check_text(v, what)
 end
 local check_text = parts.check_text
 
+-- A list of names in a mod's JSON: ["StorageRackS1", "Fiber*"], or part ids with part_ids. Returns them in small letters.
+function parts.check_names(v, what, part_ids)
+  if type(v) ~= "table" or #v == 0 then error("'" .. what .. "' must be a non-empty list of names", 0) end
+  local out = {}
+  for i = 1, #v do
+    local s = v[i]
+    local ok = type(s) == "string" and (part_ids and s:match("^%l[%l%d_]*%*?$") or not part_ids and s:match("^%a[%w_]*%*?$"))
+    if not ok then
+      error("'" .. what .. "' #" .. i .. " must be " .. (part_ids and "a part id like \"drive_hdd\" or \"drive_*\""
+        or "a buildable name like \"StorageRackS1\" or \"Storage*\""), 0)
+    end
+    out[#out + 1] = s:lower()
+  end
+  return out
+end
+
 -- The text for the game's language: that language, else English, else the first language in a-z order.
 function parts.pick(v, lang)
   if type(v) ~= "table" then return v end
@@ -101,6 +117,9 @@ local function parse(mod, p)
     e.unlock_level = check_number(p.unlock_level, "unlock_level", true)
     if e.unlock_level < 1 or e.unlock_level > MAX_LEVEL then error("'unlock_level' must be 1 to " .. MAX_LEVEL, 0) end
   end
+  -- Racks it may go into (dctmk/fits.lua): buildable names such as "StorageRackS1", "*" at the end for "starts with".
+  if p.only_in ~= nil then e.only_in = parts.check_names(p.only_in, "only_in") end
+  if p.not_in ~= nil then e.not_in = parts.check_names(p.not_in, "not_in") end
   if p.set ~= nil then
     if type(p.set) ~= "table" then error("'set' must be an object", 0) end
     for k, v in pairs(p.set) do

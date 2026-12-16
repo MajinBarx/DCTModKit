@@ -8,7 +8,9 @@
   `"category"` text made a tab of its own in games in another language (e.g. "Cable management" in a German game)
 - New: texts in `parts/*.json` and `buildables/*.json` may be one per language: `{ "en": "...", "de": "..." }`;
   the game's language is used, else English
-- Thanks to Shinobi (Fiber Cabinet 2.0.0, MIT): all three come from his mod
+- New: `"only_in"` / `"not_in"` for new parts and `"only_parts"` for new racks: which parts go into which racks. The
+  game refuses a part that does not fit, and the rack menu does not list it
+- Thanks to Shinobi (Fiber Cabinet 2.0.0, MIT): all of these come from his mod and his wishes
 
 ## v0.8.2 – 2026-12-16
 

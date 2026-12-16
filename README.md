@@ -153,6 +153,7 @@ A new part is a copy of an existing one with its own name, price and values. Nee
 | `description`, `short_name` | Optional texts. Without `description`, the name is used |
 | `price` | Optional whole number. Default: the price of `base` |
 | `unlock_level` | Optional company level from which it can be bought in the rack menu. Without it, it can be bought from the start |
+| `only_in`, `not_in` | Optional lists of racks it may or may not go into, by buildable name: the game's (`ServerRackT5`, `StorageRackS1`: the name after `DA_Build_`) or the `id` of a new buildable. A `*` at the end means "starts with", e.g. `StorageRack*`. See below |
 | `set` | Optional values: `RamGB`, `RamNeedGB`, `PowerWatts`, `PsuCapacityWatts`, `PsuEfficiency`, `CpuMultiplier`, `TokensPerSecond`, `HashRate`, `MaxGpus`, `StorageTokens`, `RebuildSeconds`, `FaultTolerance`, `FailWeight`, `Tier`. The others stay as in `base` |
 
 - The part looks like its base: same 3D model and icon.
@@ -161,6 +162,11 @@ A new part is a copy of an existing one with its own name, price and values. Nee
 - **Texts per language:** every text (`name`, `description`, `short_name`) may be `{ "en": "512 GB RAM", "de": "512 GB RAM (DE)" }`
   with two-letter language codes. The game's language is used, else English, else the first language from a to z. It is
   picked at game start, so a language changed in the game's options shows after a restart. The same works in buildables.
+- **Which rack takes which part:** `only_in` / `not_in` of a part and `only_parts` of a new rack are checked when a
+  part goes into a rack's place: the game then refuses it with "This part does not fit in this rack". While a rack
+  menu is open, its list does not show parts that would be refused. Rows show only a title, so they are matched by the
+  parts' names; a row whose title belongs to two parts is hidden only when both are refused. The game's own rules
+  (e.g. its storage array takes only tier-1 parts) still apply. Tested in single player.
 - Parts are created at game start, so changes to `parts/*.json` need a restart. Ctrl+F9 shows the state of every part.
 - Tweaks with a fitting target or wildcard also change the build price (`Cost`) of new parts.
 - Tested with RAM in single player. Other part types and co-op are untested. Parts ignore `multiplayer`, so everyone in the session should use the same mod version.
@@ -198,6 +204,7 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 | `price` | Optional whole number. Default: the price of `base` |
 | `refund` | Optional share of the price you get back when you remove it, from `0` to `1`. Default: as `base` |
 | `unlock_level` | Optional company level from which it can be built. Without it, it can be built from the start |
+| `only_parts` | Optional, for racks: the parts its rack menu takes, by part id, e.g. `["drive_net*", "psu_*"]`. A `*` at the end means "starts with". Others are refused and not listed |
 | `picture` | Optional `.png` or `.jpg` in the mod folder for the card in the build menu, best square. Default: the picture of `base` |
 | `model` | Optional own 3D model, an `.obj` file in the mod folder. See [Own 3D models](docs/models.md) |
 | `max_cable_m` | Optional longest cable into this object in metres (1 to 1000). See [Longer cables](#longer-cables-experimental) |

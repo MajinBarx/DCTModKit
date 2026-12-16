@@ -387,6 +387,7 @@ end
 function kit.wire_game()
   -- Extra outputs of new buildables must be back right after BeginPlay when a save loads.
   util.try("extra outputs", buildables.watch_outputs)
+  util.try("part rules", require("dctmk.fits").start)
   ue.on_map_loaded(function(world)
     deliveries.reset()
     ui.reset()

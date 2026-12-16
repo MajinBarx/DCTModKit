@@ -74,6 +74,8 @@ local function parse(mod, b, mod_dir)
   if b.price ~= nil then e.price = check_number(b.price, "price", 0, 1e12, true) end
   if b.refund ~= nil then e.refund = check_number(b.refund, "refund", 0, 1) end
   if b.unlock_level ~= nil then e.unlock_level = check_number(b.unlock_level, "unlock_level", 1, MAX_LEVEL, true) end
+  -- Parts its rack menu takes (dctmk/fits.lua): part ids, "*" at the end for "starts with".
+  if b.only_parts ~= nil then e.only_parts = parts.check_names(b.only_parts, "only_parts", true) end
   if b.max_cable_m ~= nil then
     e.max_cable_m = check_number(b.max_cable_m, "max_cable_m", 1, 1000, true)
     cables.users[mod] = true
