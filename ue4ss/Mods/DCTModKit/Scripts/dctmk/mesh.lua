@@ -61,7 +61,8 @@ local function cross(a, b, c)
 end
 
 -- Parses OBJ text. Returns { groups = { name, ... }, sections = { { group, material, glow,
--- vertices, triangles, normals, uvs, colors }, ... }, triangles = n }.
+-- vertices, triangles, normals, uvs, colors }, ... }, triangles = n, bounds = { min = {X,Y,Z}, max = {X,Y,Z} } }
+-- (bounds in cm, of the points the faces use).
 function mesh.parse(text, opts, mtl_colors)
   opts = opts or {}
   local conv = converter(opts)
@@ -71,6 +72,7 @@ function mesh.parse(text, opts, mtl_colors)
   local sections, by_key, groups, seen = {}, {}, {}, {}
   local group, material = "default", "default"
   local total = 0
+  local lo, hi = { X = math.huge, Y = math.huge, Z = math.huge }, { X = -math.huge, Y = -math.huge, Z = -math.huge }
 
   local function section()
     local key = group .. "\0" .. material
@@ -129,6 +131,10 @@ function mesh.parse(text, opts, mtl_colors)
         for k = 1, 3 do
           local vi, uv = corner(ids[k], n)
           pts[k], tex[k] = pos[vi], uv or { X = 0, Y = 0 }
+          for _, a in ipairs({ "X", "Y", "Z" }) do
+            if pts[k][a] < lo[a] then lo[a] = pts[k][a] end
+            if pts[k][a] > hi[a] then hi[a] = pts[k][a] end
+          end
           local c = col[vi] or base
           cols[k] = { R = c[1], G = c[2], B = c[3], A = 1 }
         end
@@ -145,7 +151,7 @@ function mesh.parse(text, opts, mtl_colors)
     end
   end
   if total == 0 then error("the model has no faces", 0) end
-  return { groups = groups, sections = sections, triangles = total, colors = mtl }
+  return { groups = groups, sections = sections, triangles = total, colors = mtl, bounds = { min = lo, max = hi } }
 end
 
 -- Reads an OBJ file and the .mtl files it names.

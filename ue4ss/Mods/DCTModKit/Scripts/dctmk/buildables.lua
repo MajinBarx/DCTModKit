@@ -148,6 +148,33 @@ local function parse(mod, b, mod_dir)
     if not ok then error("'model' " .. f .. ": " .. tostring(model), 0) end
     e.model, e.model_keep = model, keep
   end
+  -- The space the game keeps free for the object when building: from the model, or given in cm.
+  if b.footprint ~= nil then
+    local f = b.footprint
+    if f == "model" then
+      if not e.model then error("'footprint': \"model\" needs a 'model'", 0) end
+      local lo, hi = e.model.bounds.min, e.model.bounds.max
+      e.footprint = { size = { hi.X - lo.X, hi.Y - lo.Y, hi.Z - lo.Z },
+                      center = { (hi.X + lo.X) / 2, (hi.Y + lo.Y) / 2, (hi.Z + lo.Z) / 2 } }
+    elseif type(f) == "table" and #f == 0 then
+      for k in pairs(f) do
+        if k ~= "size" and k ~= "center" then error("'footprint': unknown '" .. tostring(k) .. "' (size, center)", 0) end
+      end
+      local function vec(v, what, min)
+        if type(v) ~= "table" or #v ~= 3 then error("'footprint' " .. what .. " must be a list of 3 numbers (cm)", 0) end
+        for i = 1, 3 do
+          if type(v[i]) ~= "number" or v[i] ~= v[i] or math.abs(v[i]) > 100000 or (min and v[i] < min) then
+            error("'footprint' " .. what .. " must be a list of 3 numbers (cm)" .. (min and ", each at least " .. min or ""), 0)
+          end
+        end
+        return { v[1], v[2], v[3] }
+      end
+      local size = vec(f.size, "size", 1)
+      e.footprint = { size = size, center = f.center and vec(f.center, "center") or { 0, 0, size[3] / 2 } }
+    else
+      error("'footprint' must be \"model\" or { \"size\": [x, y, z] }", 0)
+    end
+  end
   return e
 end
 
@@ -238,6 +265,13 @@ local function create_definition(e, base)
   local def = ue.find_object(path)
   if def then return def end
   def = ue.construct(base:GetClass(), package, name, FLAGS, base)
+  -- Before the game asks for it the first time: it keeps the footprint once worked out.
+  if e.footprint then
+    local s, c = e.footprint.size, e.footprint.center
+    def.bAutoFootprint = false
+    def.FootprintExtent = { X = s[1] / 2, Y = s[2] / 2, Z = s[3] / 2 }
+    def.FootprintCenter = { X = c[1], Y = c[2], Z = c[3] }
+  end
   parts.set_text(def, base, "DisplayName", e.name)
   if e.description then parts.set_text(def, base, "Description", e.description) end
   if e.category then parts.set_text(def, base, "MenuCategory", e.category) end
