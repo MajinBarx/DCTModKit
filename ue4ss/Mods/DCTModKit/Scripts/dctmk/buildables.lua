@@ -303,13 +303,13 @@ local function set_class(e, def, base)
   local soft = ksl:Conv_ClassToSoftClassReference(class)
   local back = ksl:Conv_SoftClassReferenceToClass(soft)
   if not same(back, class) then error("'class': can't make a reference to " .. e.class, 0) end
-  local before = ksl:Conv_SoftClassReferenceToClass(base.ActorClass)
+  -- Compared as paths: the base's class is often not loaded yet, and then it resolves to an empty object. Never
+  -- written back: writing an empty object's reference would empty the base (seen in game 2026-12-17).
+  local function path_of(d) return ksl:Conv_SoftClassReferenceToString(d.ActorClass):ToString() end
+  local before = path_of(base)
   def.ActorClass = soft
-  if not same(ksl:Conv_SoftClassReferenceToClass(def.ActorClass), class) then error("'class' could not be set", 0) end
-  if before and not same(ksl:Conv_SoftClassReferenceToClass(base.ActorClass), before) then
-    base.ActorClass = ksl:Conv_ClassToSoftClassReference(before)
-    error("'class' can't be set without changing the original buildable", 0)
-  end
+  if path_of(def) ~= e.class then error("'class' could not be set", 0) end
+  if path_of(base) ~= before then error("'class' changed the original buildable: don't save, restart the game", 0) end
 end
 
 local function create_definition(e, base)
