@@ -76,6 +76,20 @@ local function parse(mod, b, mod_dir)
   if b.unlock_level ~= nil then e.unlock_level = check_number(b.unlock_level, "unlock_level", 1, MAX_LEVEL, true) end
   -- Parts its rack menu takes (dctmk/fits.lua): part ids, "*" at the end for "starts with".
   if b.only_parts ~= nil then e.only_parts = parts.check_names(b.only_parts, "only_parts", true) end
+  -- The class of the placed object, when it is not the base's: a class of the game ("/Script/AITycoon.DCTWaterMain")
+  -- or a blueprint ("/Game/DCT/.../BP_X.BP_X_C"). Set when the buildable is made, before any save loads.
+  if b.class ~= nil then
+    if type(b.class) ~= "string" or not (b.class:match("^/Script/[%w_]+%.[%w_]+$") or b.class:match("^/Game/[%w_/]+%.[%w_]+_C$")) then
+      error("'class' must be a class like \"/Script/AITycoon.DCTWaterMain\" or \"/Game/DCT/.../BP_X.BP_X_C\"", 0)
+    end
+    e.class = b.class
+  end
+  -- May be built outside the game's build zones (Placement.bIgnoreZones). Where exactly is up to the mod's
+  -- DCT.on_can_place.
+  if b.outside ~= nil then
+    if type(b.outside) ~= "boolean" then error("'outside' must be true or false", 0) end
+    e.outside = b.outside
+  end
   if b.max_cable_m ~= nil then
     e.max_cable_m = check_number(b.max_cable_m, "max_cable_m", 1, 1000, true)
     cables.users[mod] = true
@@ -269,6 +283,35 @@ local function copy_category(e, def, base)
   end
 end
 
+local KSL = "/Script/Engine.Default__KismetSystemLibrary"
+
+-- The class for 'class', loaded if it is a blueprint that is not loaded yet.
+local function find_class(path)
+  local c = ue.find_object(path)
+  if not ue.is_valid(c) and path:match("^/Game/") then
+    pcall(ue.load_asset, (path:gsub("_C$", "")))
+    c = ue.find_object(path)
+  end
+  if not ue.is_valid(c) then error("'class': the game has no class " .. path, 0) end
+  return c
+end
+
+-- Points the copy at another class. Checked before writing: a wrong value in a soft reference could crash the game.
+local function set_class(e, def, base)
+  local class = find_class(e.class)
+  local ksl = ue.find_object(KSL) or error("KismetSystemLibrary not found", 0)
+  local soft = ksl:Conv_ClassToSoftClassReference(class)
+  local back = ksl:Conv_SoftClassReferenceToClass(soft)
+  if not same(back, class) then error("'class': can't make a reference to " .. e.class, 0) end
+  local before = ksl:Conv_SoftClassReferenceToClass(base.ActorClass)
+  def.ActorClass = soft
+  if not same(ksl:Conv_SoftClassReferenceToClass(def.ActorClass), class) then error("'class' could not be set", 0) end
+  if before and not same(ksl:Conv_SoftClassReferenceToClass(base.ActorClass), before) then
+    base.ActorClass = ksl:Conv_ClassToSoftClassReference(before)
+    error("'class' can't be set without changing the original buildable", 0)
+  end
+end
+
 local function create_definition(e, base)
   -- Same package as the original, like new parts.
   local package = base:GetOuter()
@@ -288,6 +331,15 @@ local function create_definition(e, base)
   if e.description then parts.set_text(def, base, "Description", e.description) end
   if e.category then parts.set_text(def, base, "MenuCategory", e.category) end
   if e.category_of then copy_category(e, def, base) end
+  if e.class then set_class(e, def, base) end
+  if e.outside ~= nil then
+    local was = ue.get_path(base, "Placement.bIgnoreZones")
+    ue.set_path(def, "Placement.bIgnoreZones", e.outside)
+    if ue.get_path(base, "Placement.bIgnoreZones") ~= was then
+      ue.set_path(base, "Placement.bIgnoreZones", was)
+      error("'outside' can't be set without changing the original buildable", 0)
+    end
+  end
   if e.price then def.Cost = e.price end
   if e.refund then def.RefundFraction = e.refund end
   if not ue.find_object(path) then error("the new buildable can't be found as " .. path, 0) end

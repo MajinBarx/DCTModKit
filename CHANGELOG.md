@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.4 – unreleased
+
+- New: `"class"` for buildables: the class of the placed object, when it is not the base's (e.g. a second water main
+  made from a water repeater). Set when the buildable is made, so a save that loads right after the start never
+  builds the base's class instead. Found in Area Extension, which did this by hand
+- New: `"outside": true` for buildables: may be built outside the game's build zones; the mod limits where with
+  `DCT.on_can_place`
+
 ## v0.8.3 – 2026-12-17
 
 - New: `"unlock_level"` for new parts in `parts/*.json`: the company level from which a part can be bought in the rack

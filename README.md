@@ -206,6 +206,8 @@ same object as its base. Needs `"min_modkit": "0.6.0"`.
 | `refund` | Optional share of the price you get back when you remove it, from `0` to `1`. Default: as `base` |
 | `unlock_level` | Optional company level from which it can be built. Without it, it can be built from the start |
 | `only_parts` | Optional, for racks: the parts its rack menu takes, by part id, e.g. `["drive_net*", "psu_*"]`. A `*` at the end means "starts with". Others are refused and not listed. Needs `"min_modkit": "0.8.3"` |
+| `class` | Optional: the class of the placed object when it is not the one of `base`, e.g. `"/Script/AITycoon.DCTWaterMain"` for a second water main built from `WaterRepeater`, or a blueprint `"/Game/DCT/.../BP_X.BP_X_C"`. Set when the buildable is made, before any save loads, so a save never builds the base's class instead. Needs `"min_modkit": "0.8.4"` |
+| `outside` | Optional: `true` lets it be built outside the game's build zones (`Placement.bIgnoreZones`), e.g. in a yard. Anywhere outside, so limit the place with `DCT.on_can_place`. For buildables of the game use a tweak: `"set": { "Placement.bIgnoreZones": true }`. Needs `"min_modkit": "0.8.4"` |
 | `picture` | Optional `.png` or `.jpg` in the mod folder for the card in the build menu, best square. Default: the picture of `base` |
 | `model` | Optional own 3D model, an `.obj` file in the mod folder. See [Own 3D models](docs/models.md) |
 | `max_cable_m` | Optional longest cable into this object in metres (1 to 1000). See [Longer cables](#longer-cables-experimental) |
