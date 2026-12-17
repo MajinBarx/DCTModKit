@@ -395,6 +395,7 @@ function kit.wire_game()
     -- objects of the old world: never touch them again
     cables.reset_looks()
     buildables.reset_world()
+    require("dctmk.blocks").reset_world()
     ue.in_game_thread(function()
       kit.reapply("map loaded")
       emit_map_loaded(world)

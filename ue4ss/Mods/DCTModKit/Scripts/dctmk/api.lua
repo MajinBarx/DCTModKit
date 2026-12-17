@@ -18,6 +18,7 @@ local keys = require("dctmk.keys")
 local toast = require("dctmk.toast")
 local patches = require("dctmk.patches")
 local play = require("dctmk.play")
+local blocks = require("dctmk.blocks")
 
 local api = { VERSION = "0.8.3" }
 
@@ -117,6 +118,13 @@ function api.create(mod, kit)
   DCT.player = ue.local_player
   DCT.valid = ue.valid               -- DCT.valid(obj): exists and is not destroyed
   DCT.level = ue.company_level       -- company level, nil without a save
+  -- Scenery from basic shapes, on this PC only and not saved (dctmk/blocks.lua):
+  -- DCT.block(x1, y1, z1, x2, y2, z2, { color = {0.9, 0.55, 0.05}, solid = false, glow = true, hidden = true, group = "door" })
+  function DCT.block(...) return blocks.block(id, ...) end
+  -- DCT.shape("Sphere", { x, y, z }, { 100, 100, 100 }, { color = ..., rot = { yaw = 45 } })
+  function DCT.shape(...) return blocks.shape(id, ...) end
+  function DCT.blocks_clear(group) return blocks.clear(id, group) end
+  function DCT.blocks_count(group) return blocks.count(id, group) end
   DCT.toast = toast.show             -- DCT.toast("Saved", "success"): a message in the game's corner, this PC only
   DCT.language = toast.language      -- "en", "de", ...: the language the game shows
   DCT.aim = play.aim                 -- actor, info = DCT.aim{ reach = 500, through = false }

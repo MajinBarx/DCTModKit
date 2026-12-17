@@ -5,6 +5,9 @@
 - New: `"class"` for buildables: the class of the placed object, when it is not the base's (e.g. a second water main
   made from a water repeater). Set when the buildable is made, so a save that loads right after the start never
   builds the base's class instead. Found in Area Extension, which did this by hand
+- New: `DCT.block`, `DCT.shape`, `DCT.blocks_clear`, `DCT.blocks_count`: scenery from the engine's basic shapes
+  (coloured, glowing, invisible walls), with one material per colour. From Area Extension, which builds its yards,
+  office and park this way
 - New: `"outside": true` for buildables: may be built outside the game's build zones; the mod limits where with
   `DCT.on_can_place`
 
