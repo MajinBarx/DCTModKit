@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.8.4 – unreleased
+## v0.8.4 – 2026-12-17
 
 - New: `"class"` for buildables: the class of the placed object, when it is not the base's (e.g. a second water main
   made from a water repeater). Set when the buildable is made, so a save that loads right after the start never

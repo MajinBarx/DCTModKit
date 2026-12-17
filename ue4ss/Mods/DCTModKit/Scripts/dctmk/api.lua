@@ -22,7 +22,7 @@ local blocks = require("dctmk.blocks")
 local doors = require("dctmk.doors")
 local staff = require("dctmk.staff")
 
-local api = { VERSION = "0.8.3" }
+local api = { VERSION = "0.8.4" }
 
 function api.create(mod, kit)
   local id = mod.id
