@@ -19,6 +19,8 @@ local toast = require("dctmk.toast")
 local patches = require("dctmk.patches")
 local play = require("dctmk.play")
 local blocks = require("dctmk.blocks")
+local doors = require("dctmk.doors")
+local staff = require("dctmk.staff")
 
 local api = { VERSION = "0.8.3" }
 
@@ -125,6 +127,12 @@ function api.create(mod, kit)
   function DCT.shape(...) return blocks.shape(id, ...) end
   function DCT.blocks_clear(group) return blocks.clear(id, group) end
   function DCT.blocks_count(group) return blocks.count(id, group) end
+  -- DCT.text("OFFICE", { x, y, z }, { facing = 0, height = 50, color = {2.5, 2.5, 2.5}, glow = true })
+  function DCT.text(...) return blocks.text(id, ...) end
+  -- DCT.door(actors, { near = { x1, y1, x2, y2 }, slide = { 0, 120, 0 } }) or swing = { hinge = { x, y }, angle = 90 }
+  function DCT.door(...) return doors.add(id, ...) end
+  -- DCT.staff_area({ x1, y1, x2, y2 }): staff work and walk there too; nil: no more. Ask again after every load.
+  function DCT.staff_area(box) return staff.set(id, box) end
   DCT.toast = toast.show             -- DCT.toast("Saved", "success"): a message in the game's corner, this PC only
   DCT.language = toast.language      -- "en", "de", ...: the language the game shows
   DCT.aim = play.aim                 -- actor, info = DCT.aim{ reach = 500, through = false }

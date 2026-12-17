@@ -8,6 +8,9 @@
 - New: `DCT.block`, `DCT.shape`, `DCT.blocks_clear`, `DCT.blocks_count`: scenery from the engine's basic shapes
   (coloured, glowing, invisible walls), with one material per colour. From Area Extension, which builds its yards,
   office and park this way
+- New: `DCT.text` (block letters from shapes), `DCT.door` (actors that slide or swing open while somebody is near) and
+  `DCT.staff_area` (staff work and walk in an area the mod built, e.g. an office). From Area Extension; the staff
+  area follows "The Office" by p0st21 (MIT)
 - New: `"outside": true` for buildables: may be built outside the game's build zones; the mod limits where with
   `DCT.on_can_place`
 

@@ -131,6 +131,85 @@ function blocks.count(mod, group)
   return n
 end
 
+-- Block letters, 5 x 7 dots (from Area Extension). Unknown characters are a gap.
+local DOTS = {
+  A = "01110 10001 10001 11111 10001 10001 10001", B = "11110 10001 10001 11110 10001 10001 11110",
+  C = "01110 10001 10000 10000 10000 10001 01110", D = "11110 10001 10001 10001 10001 10001 11110",
+  E = "11111 10000 10000 11110 10000 10000 11111", F = "11111 10000 10000 11110 10000 10000 10000",
+  G = "01110 10001 10000 10111 10001 10001 01110", H = "10001 10001 10001 11111 10001 10001 10001",
+  I = "01110 00100 00100 00100 00100 00100 01110", J = "00111 00010 00010 00010 00010 10010 01100",
+  K = "10001 10010 10100 11000 10100 10010 10001", L = "10000 10000 10000 10000 10000 10000 11111",
+  M = "10001 11011 10101 10101 10001 10001 10001", N = "10001 11001 10101 10011 10001 10001 10001",
+  O = "01110 10001 10001 10001 10001 10001 01110", P = "11110 10001 10001 11110 10000 10000 10000",
+  Q = "01110 10001 10001 10001 10101 10010 01101", R = "11110 10001 10001 11110 10100 10010 10001",
+  S = "01111 10000 10000 01110 00001 00001 11110", T = "11111 00100 00100 00100 00100 00100 00100",
+  U = "10001 10001 10001 10001 10001 10001 01110", V = "10001 10001 10001 10001 10001 01010 00100",
+  W = "10001 10001 10001 10101 10101 11011 10001", X = "10001 10001 01010 00100 01010 10001 10001",
+  Y = "10001 10001 01010 00100 00100 00100 00100", Z = "11111 00001 00010 00100 01000 10000 11111",
+  ["0"] = "01110 10001 10011 10101 11001 10001 01110", ["1"] = "00100 01100 00100 00100 00100 00100 01110",
+  ["2"] = "01110 10001 00001 00110 01000 10000 11111", ["3"] = "11110 00001 00001 01110 00001 00001 11110",
+  ["4"] = "00010 00110 01010 10010 11111 00010 00010", ["5"] = "11111 10000 11110 00001 00001 10001 01110",
+  ["6"] = "01110 10000 10000 11110 10001 10001 01110", ["7"] = "11111 00001 00010 00100 01000 01000 01000",
+  ["8"] = "01110 10001 10001 01110 10001 10001 01110", ["9"] = "01110 10001 10001 01111 00001 00001 01110",
+  ["$"] = "00100 01111 10100 01110 00101 11110 00100", ["."] = "00000 00000 00000 00000 00000 00100 00100",
+  [","] = "00000 00000 00000 00000 00100 00100 01000", ["-"] = "00000 00000 00000 11111 00000 00000 00000",
+  [":"] = "00000 00100 00100 00000 00100 00100 00000", ["!"] = "00100 00100 00100 00100 00100 00000 00100",
+  ["/"] = "00001 00010 00010 00100 01000 01000 10000", ["+"] = "00000 00100 00100 11111 00100 00100 00000",
+  ["^"] = "00011 00110 01100 11111 00110 01100 11000", ["~"] = "00100 00100 01110 01110 11111 11111 01110",
+}
+
+-- The text as boxes { x, y, width, height } in dots (y = 0 at the bottom), and its width in dots.
+function blocks.letter_boxes(text)
+  local out, left = {}, 0
+  for ch in tostring(text):upper():gmatch(".") do
+    local rows = {}
+    for row in (DOTS[ch] or ""):gmatch("%d+") do rows[#rows + 1] = row end
+    local used = {}
+    local function on(x, y) return rows[y] and rows[y]:sub(x, x) == "1" and not used[y * 10 + x] end
+    for y = 1, #rows do
+      for x = 1, 5 do
+        if on(x, y) then                                  -- the longest line from here, across or down
+          local w, h = 1, 1
+          while on(x + w, y) do w = w + 1 end
+          while on(x, y + h) do h = h + 1 end
+          if w >= h then h = 1 else w = 1 end
+          for i = 0, w - 1 do for j = 0, h - 1 do used[(y + j) * 10 + x + i] = true end end
+          out[#out + 1] = { left + x - 1, 8 - y - h, w, h }
+        end
+      end
+    end
+    left = left + 6
+  end
+  return out, math.max(1, left - 1)
+end
+
+-- DCT.text("OFFICE", { x, y, z }, opts): block letters standing upright, their middle at x, y and their foot at z.
+-- opts: facing (yaw the letters look to, where the reader stands; default 0 = +X), height (cm, default 50),
+-- depth (cm, default 2), and color, glow, group as for DCT.block. Returns the list of actors.
+function blocks.text(mod, text, at, opts)
+  if type(text) ~= "string" then error("DCT.text(text, { x, y, z }, opts)", 2) end
+  if type(at) ~= "table" then error("DCT.text(text, { x, y, z }, opts)", 2) end
+  opts = opts or {}
+  local x, y, z = number(at[1] or at.x, "x"), number(at[2] or at.y, "y"), number(at[3] or at.z, "z")
+  local yaw = number(opts.facing or 0, "facing")
+  local d = number(opts.height or 50, "height") / 7
+  local depth = number(opts.depth or 2, "depth")
+  local a = math.rad(yaw)
+  local fx, fy = math.cos(a), math.sin(a)                 -- toward the reader
+  local rx, ry = math.sin(a), -math.cos(a)                -- the reader's right: the way the text runs
+  local boxes, dots = blocks.letter_boxes(text)
+  local shape_opts = { color = opts.color, glow = opts.glow, group = opts.group, shadow = opts.shadow,
+    solid = opts.solid == true, rot = { yaw = yaw } }
+  local out = {}
+  for _, q in ipairs(boxes) do
+    local u = (q[1] + q[3] / 2 - dots / 2) * d
+    local v = (q[2] + q[4] / 2) * d
+    out[#out + 1] = make(mod, "Cube", x + rx * u + fx * depth / 2, y + ry * u + fy * depth / 2, z + v,
+      depth, q[3] * d, q[4] * d, shape_opts)
+  end
+  return out
+end
+
 -- A new world: the shapes and materials of the old one are gone with it.
 function blocks.reset_world()
   blocks.by_mod, blocks.materials = {}, {}
