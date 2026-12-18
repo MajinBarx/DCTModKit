@@ -8,7 +8,7 @@ functions, what they do, and the game systems they use. General setup (new mod, 
 |---|---|---|---|
 | Server Cube | 0.5.0 | Buildable, interaction with E, animated face, mod setting | Works in game |
 | Server Buddy (in Server Cube) | 0.5.0 | Character that follows, animations, voice, own key | Works in game |
-| E-Scooter | 0.1.0 | Rideable object, player speed | Tested in the editor, not yet confirmed in game |
+| E-Scooter | 0.1.0 | Rideable object, player speed | Works in game |
 | Mega Power | 0.3.2 | Power machines, extra outlets, upgrade steps, hiding items until a level | Tested in the editor; loads in game and its tweak was seen working there, the rest is not yet confirmed in game |
 
 Game 1.0.3, ModKit 1.0.3, Unreal Engine 5.8. **Co-op is untested for all of them.**
