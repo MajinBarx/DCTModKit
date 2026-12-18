@@ -61,6 +61,7 @@ This page is the way we tested end to end: a pink cube as a buildable that is bu
 | [Models from Blender](kit-models.md) | Axes and scale, collision boxes, import, Nanite, materials without textures, skeletal meshes |
 | [Blueprints that work with the game](kit-blueprints.md) | Machines on the game's C++ classes (a transformer), things your script places, interaction, moving doors, a follower, saves |
 | [A new location](kit-locations.md) | A fifth location after the Datacenter Hall: build zone, lights, sky, staff paths, freight |
+| [Kit mods by example](kit-examples.md) | Server Cube, Server Buddy, E-Scooter and Mega Power: every function explained, from the model to the finished buildable, plus short recipes |
 | [Tools for the editor](kit-tools.md) | Packaging from the command line, the Unreal MCP, testing in the editor |
 
 ## Checking it
