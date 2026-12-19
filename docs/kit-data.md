@@ -97,7 +97,8 @@ A file `Mod/tweaks/<name>.json` changes values of game assets and settings when 
 - `picture`: the card picture, a path inside the mod folder; png, jpg or bmp, at most 2048 x 2048. The game's own pictures
   are 256 x 256 with a transparent background. The build menu does **not** use the definition's `Icon`: without
   `picture` the card has no picture.
-- `unlock_level` 99 keeps a buildable out of the players' reach, for things only your script places.
+- `unlock_level` only greys the card out, also with 99. Things only your script places need no entry here at all, see
+  [things your script places by itself](kit-blueprints.md#things-your-script-places-by-itself).
 - The id is tied to the mod id. Renaming the mod changes the ids, and saves lose what was built with the old ones.
 
 ## The script (DCTModScript)

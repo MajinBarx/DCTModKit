@@ -43,8 +43,9 @@ Area Extension places 100 wall connections, water mains and network hubs without
   The game then saves it like anything the player built, cables included. Registering does not ask the build grid.
 - Before spawning, look for one already there (`GetBuiltActors(definition)` within a few cm) so a reload does not
   make doubles. Put things found a little off back on their place: loads can move them.
-- Their definitions: `bRemovable` and `bMovable` false, so "Sell all" and moving leave them alone; `unlock_level` 99 in
-  the json, so nobody builds them from the menu.
+- Their definitions: `bRemovable` and `bMovable` false, so "Sell all" and moving leave them alone. Leave them out of
+  `Mod/buildables/*.json`: without an entry there is no card in the build menu, and saving and loading still work.
+  Reference the definitions from one of your Blueprints, so they get into the package.
 - Do it on the host only (`HasAuthority`) and once per load, a few seconds after the start.
 
 Wall connections are children of the game's power/water/drain repeaters with the body hidden (`bHiddenInGame`,
